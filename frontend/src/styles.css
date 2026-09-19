@@ -1,0 +1,50 @@
+:root {
+  color-scheme: light dark;
+  font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+}
+
+body {
+  margin: 0;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid #8884;
+}
+
+.topbar a {
+  font-weight: 700;
+  text-decoration: none;
+  color: inherit;
+}
+
+.banner {
+  font-size: 0.8rem;
+  opacity: 0.7;
+}
+
+main {
+  max-width: 60rem;
+  margin: 0 auto;
+  padding: 1rem;
+}
+
+form {
+  display: grid;
+  gap: 0.75rem;
+  max-width: 22rem;
+}
+
+label {
+  display: grid;
+  gap: 0.25rem;
+}
+
+.ai-note {
+  font-size: 0.85rem;
+  opacity: 0.75;
+}
