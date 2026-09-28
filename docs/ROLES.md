@@ -5,7 +5,7 @@ Each role has **one main job**, **files it owns**, **things to learn in Week 1**
 
 ---
 
-## 👑 Team Leaders: Talan & Sylvie
+## 👑 Team Leaders: Talan & Michael
 
 **Main job:** Keep everyone moving in the same direction and make sure the final demo works end to end.
 
