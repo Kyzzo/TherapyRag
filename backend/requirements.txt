@@ -1,0 +1,28 @@
+# Web server
+fastapi
+uvicorn[standard]
+python-multipart        # needed for file uploads and the login form
+
+# Database
+sqlalchemy>=2.0
+psycopg[binary]         # PostgreSQL driver
+python-dotenv           # reads the .env file
+
+# Security
+bcrypt                  # password hashing
+pyjwt                   # login tokens
+
+# File storage
+boto3                   # talks to S3 / MinIO
+
+# RAG
+qdrant-client>=1.10
+sentence-transformers   # free local embedding model (first install is large, it includes PyTorch)
+pypdf                   # read PDFs
+python-docx             # read Word files
+
+# AI
+anthropic
+
+# Testing
+pytest

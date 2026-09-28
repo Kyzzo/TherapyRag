@@ -1,0 +1,33 @@
+"""All settings in one place. Values come from the .env file (see .env.example)."""
+
+import os
+
+from dotenv import load_dotenv
+
+load_dotenv()  # looks for .env in this folder and parent folders
+
+DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://therarag:therarag@localhost:5432/therarag")
+
+QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
+QDRANT_COLLECTION = "patient_chunks"
+
+S3_ENDPOINT = os.getenv("S3_ENDPOINT", "http://localhost:9000")
+S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "therarag")
+S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "therarag-secret")
+S3_BUCKET = os.getenv("S3_BUCKET", "therarag-documents")
+
+JWT_SECRET = os.getenv("JWT_SECRET", "change-me")
+JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "60"))
+
+# The Anthropic SDK reads ANTHROPIC_API_KEY from the environment by itself.
+LLM_MODEL = os.getenv("LLM_MODEL", "claude-opus-5")
+
+# Small, free embedding model that runs on your laptop. Produces vectors of length 384.
+EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+EMBEDDING_SIZE = 384
+
+FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
+
+# Upload rules
+ALLOWED_FILE_TYPES = {".pdf", ".docx", ".txt"}
+MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB

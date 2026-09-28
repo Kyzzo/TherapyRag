@@ -1,0 +1,17 @@
+FICTIONAL DEMO RECORD — NOT A REAL PATIENT
+
+Diagnosis Record
+Patient: Alex Rivera
+Date: August 30, 2026
+Clinician: Dr. Demo Therapist
+
+Presenting concerns: Patient reports persistent worry about work performance for approximately eight months, difficulty falling asleep three to four nights per week, muscle tension in shoulders, and irritability. Patient states the worry is "hard to switch off," especially on Sunday evenings.
+
+Assessment: Symptoms are consistent with Generalized Anxiety Disorder (ICD-10 F41.1). No history of substance misuse reported. No current safety concerns reported.
+
+Treatment goals agreed with patient:
+1. Reduce time spent worrying about work outside of work hours.
+2. Improve sleep onset (fall asleep within 30 minutes most nights).
+3. Improve communication with sister, which patient identified as a source of stress.
+
+Plan: Weekly individual sessions. Begin sleep-hygiene tracking and a worry journal.

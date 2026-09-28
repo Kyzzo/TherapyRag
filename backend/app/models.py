@@ -1,0 +1,151 @@
+"""
+Database tables. Each class = one table. Each attribute = one column.
+
+Owner: Backend / Database Engineer
+Tip: `Mapped[str | None]` means the column is optional (can be empty).
+"""
+
+from datetime import date, datetime
+
+from sqlalchemy import Float, ForeignKey, String, Text, func
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database import Base
+
+
+class Therapist(Base):
+    __tablename__ = "therapists"
+
+    therapist_id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    email: Mapped[str] = mapped_column(String(200), unique=True)
+    password_hash: Mapped[str] = mapped_column(String(200))  # never store plain passwords
+    role: Mapped[str] = mapped_column(String(50), default="therapist")  # "therapist" or "admin"
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Patient(Base):
+    __tablename__ = "patients"
+
+    patient_id: Mapped[int] = mapped_column(primary_key=True)
+    name: Mapped[str] = mapped_column(String(200))
+    date_of_birth: Mapped[date | None]
+    contact_information: Mapped[str | None] = mapped_column(Text)
+    status: Mapped[str] = mapped_column(String(50), default="active")
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
+class TherapistPatientAccess(Base):
+    """Controls WHICH therapist can see WHICH patient. The heart of our security."""
+
+    __tablename__ = "therapist_patient_access"
+
+    access_id: Mapped[int] = mapped_column(primary_key=True)
+    therapist_id: Mapped[int] = mapped_column(ForeignKey("therapists.therapist_id"))
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.patient_id"))
+    access_level: Mapped[str] = mapped_column(String(50), default="full")  # e.g. "full", "read_only"
+    assigned_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    ended_at: Mapped[datetime | None]  # empty = access is still active
+
+
+class TherapySession(Base):
+    """One therapy session. (Named TherapySession so it doesn't clash with a database "session".)"""
+
+    __tablename__ = "sessions"
+
+    session_id: Mapped[int] = mapped_column(primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.patient_id"))
+    therapist_id: Mapped[int] = mapped_column(ForeignKey("therapists.therapist_id"))
+    session_date: Mapped[date]
+    session_type: Mapped[str] = mapped_column(String(50), default="individual")
+    summary: Mapped[str | None] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Document(Base):
+    """An uploaded file. The file itself lives in object storage; this row points to it."""
+
+    __tablename__ = "documents"
+
+    document_id: Mapped[int] = mapped_column(primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.patient_id"))
+    session_id: Mapped[int | None] = mapped_column(ForeignKey("sessions.session_id"))  # optional link
+    uploaded_by: Mapped[int] = mapped_column(ForeignKey("therapists.therapist_id"))
+    document_type: Mapped[str] = mapped_column(String(50))  # "session_transcript", "diagnosis_record", "clinical_note"
+    file_name: Mapped[str] = mapped_column(String(300))
+    storage_path: Mapped[str] = mapped_column(String(500))
+    processing_status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/processing/processed/failed
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Diagnosis(Base):
+    __tablename__ = "diagnoses"
+
+    diagnosis_id: Mapped[int] = mapped_column(primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.patient_id"))
+    diagnosis_code: Mapped[str] = mapped_column(String(20))  # e.g. ICD-10 "F41.1"
+    diagnosis_name: Mapped[str] = mapped_column(String(200))
+    diagnosis_date: Mapped[date | None]
+    diagnosed_by: Mapped[int | None] = mapped_column(ForeignKey("therapists.therapist_id"))
+    status: Mapped[str] = mapped_column(String(50), default="active")
+
+
+class ChatConversation(Base):
+    __tablename__ = "chat_conversations"
+
+    conversation_id: Mapped[int] = mapped_column(primary_key=True)
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.patient_id"))
+    therapist_id: Mapped[int] = mapped_column(ForeignKey("therapists.therapist_id"))
+    title: Mapped[str] = mapped_column(String(200))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
+class ChatMessage(Base):
+    __tablename__ = "chat_messages"
+
+    message_id: Mapped[int] = mapped_column(primary_key=True)
+    conversation_id: Mapped[int] = mapped_column(ForeignKey("chat_conversations.conversation_id"))
+    sender_type: Mapped[str] = mapped_column(String(20))  # "therapist" or "ai"
+    message_text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class MessageSource(Base):
+    """Which chunks the AI used for an answer, so we can show citations later."""
+
+    __tablename__ = "message_sources"
+
+    source_id: Mapped[int] = mapped_column(primary_key=True)
+    message_id: Mapped[int] = mapped_column(ForeignKey("chat_messages.message_id"))
+    document_id: Mapped[int] = mapped_column(ForeignKey("documents.document_id"))
+    session_id: Mapped[int | None] = mapped_column(ForeignKey("sessions.session_id"))
+    chunk_id: Mapped[str] = mapped_column(String(100))  # the point ID in Qdrant
+    relevance_score: Mapped[float] = mapped_column(Float)
+
+
+class TherapistNote(Base):
+    """PRIVATE notes: only the therapist who wrote them can see them."""
+
+    __tablename__ = "therapist_notes"
+
+    note_id: Mapped[int] = mapped_column(primary_key=True)
+    therapist_id: Mapped[int] = mapped_column(ForeignKey("therapists.therapist_id"))
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.patient_id"))
+    note_text: Mapped[str] = mapped_column(Text)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())
+
+
+class AuditLog(Base):
+    """Who did what to which patient, and when. Never store patient text here."""
+
+    __tablename__ = "audit_logs"
+
+    log_id: Mapped[int] = mapped_column(primary_key=True)
+    therapist_id: Mapped[int] = mapped_column(ForeignKey("therapists.therapist_id"))
+    patient_id: Mapped[int | None] = mapped_column(ForeignKey("patients.patient_id"))
+    action: Mapped[str] = mapped_column(String(100))  # e.g. "view_patient", "ask_question"
+    timestamp: Mapped[datetime] = mapped_column(server_default=func.now())
+    ip_address: Mapped[str | None] = mapped_column(String(50))

@@ -1,0 +1,23 @@
+FICTIONAL DEMO TRANSCRIPT — NOT A REAL PATIENT
+
+Session Transcript
+Patient: Sam Patel
+Date: September 10, 2026
+Session type: Individual, 50 minutes
+Clinician: Dr. Other Therapist
+
+Therapist: What would you like to talk about today?
+
+Sam: I'm thinking about leaving my engineering program to study music. My parents would be really upset.
+
+Therapist: What draws you to music?
+
+Sam: It's the only time I don't feel like I'm performing for someone else. With engineering I feel like I'm living someone else's plan.
+
+Therapist: And what worries you most about telling your parents?
+
+Sam: That they'll think all their sacrifices were wasted.
+
+Session notes: Patient is weighing a career change from engineering to music. Main concern is parents' reaction and a sense of obligation. Explore values and options next session.
+
+(Isolation test: this patient belongs to the OTHER therapist. Nothing from this file should ever appear when the demo therapist asks about Alex or Jordan.)

@@ -1,0 +1,34 @@
+"""
+Saves and loads original uploaded files in object storage (MinIO locally, S3 in the cloud).
+The database only keeps the file's "key" (its path), not the file itself.
+
+Owner: Backend Engineer
+"""
+
+import boto3
+from botocore.exceptions import ClientError
+
+from app import config
+
+s3 = boto3.client(
+    "s3",
+    endpoint_url=config.S3_ENDPOINT,
+    aws_access_key_id=config.S3_ACCESS_KEY,
+    aws_secret_access_key=config.S3_SECRET_KEY,
+)
+
+
+def ensure_bucket() -> None:
+    """Creates the storage bucket (like a top-level folder) if it doesn't exist yet."""
+    try:
+        s3.head_bucket(Bucket=config.S3_BUCKET)
+    except ClientError:
+        s3.create_bucket(Bucket=config.S3_BUCKET)
+
+
+def save_file(key: str, data: bytes) -> None:
+    s3.put_object(Bucket=config.S3_BUCKET, Key=key, Body=data)
+
+
+def load_file(key: str) -> bytes:
+    return s3.get_object(Bucket=config.S3_BUCKET, Key=key)["Body"].read()
