@@ -1,52 +1,43 @@
 # Glossary
 
-Words you'll hear a lot, explained simply.
-
-| Word | Simple meaning |
-|------|----------------|
-| **API** | A list of URLs the frontend can call to get or send data. Like a restaurant menu. |
-| **Endpoint** | One item on that menu, e.g. `GET /patients`. |
-| **Frontend** | The part users see in their browser (React). |
-| **Backend** | The server code users don't see (FastAPI / Python). |
-| **FastAPI** | A Python library for building APIs. It also creates the `/docs` page automatically. |
-| **React** | A JavaScript library for building web pages out of reusable "components". |
-| **TypeScript** | JavaScript with types, which catches mistakes before you run the code. |
-| **Tailwind** | CSS written as class names, e.g. `className="p-4 bg-white rounded"`. |
-| **React Query** | Library that fetches data from the API, caches it, and tracks loading/error states. |
-| **PostgreSQL** | A traditional database with tables, rows, and columns. |
-| **SQLAlchemy** | Python library that lets us use database tables as Python classes. |
-| **Table / Row / Column** | Spreadsheet-like storage: a table is a sheet, a row is one record, a column is one field. |
-| **Foreign key** | A column that points to a row in another table (e.g. `sessions.patient_id → patients`). |
-| **Migration** | A script that changes the database structure safely (added later with Alembic). |
-| **Object storage / S3 / MinIO** | A place to store files. MinIO is a free S3-compatible server that runs locally. |
-| **Docker** | Runs software in isolated "containers" so everyone has the same setup. |
-| **docker compose** | Starts several containers at once from `docker-compose.yml`. |
-| **.env file** | A file of settings and secrets (passwords, API keys). **Never commit it.** |
-| **LLM** | Large Language Model: the AI that reads and writes text (we use Claude). |
-| **Prompt** | The instructions + content we send to the LLM. |
-| **System prompt** | The permanent rules for the AI ("only use the given records…"). |
-| **RAG** | Retrieval-Augmented Generation: look up relevant text first, then let the AI answer from it. |
-| **Embedding** | A list of numbers that represents the meaning of a piece of text. |
-| **Vector** | Another word for that list of numbers. |
-| **Vector database (Qdrant)** | A database that quickly finds vectors with similar meaning. |
-| **Chunk** | A small piece of a document (~500–800 tokens) that gets its own embedding. |
-| **Overlap** | Repeating a few words between neighboring chunks so ideas aren't cut in half. |
-| **Token** | The unit AIs count text in. Roughly ¾ of a word. |
-| **Metadata / payload** | Labels stored with each chunk (patient_id, date, document_id…). |
-| **Filter** | A rule that limits search results, e.g. "only chunks where patient_id = 3". |
-| **Top-k** | How many search results we keep (e.g. the top 8 chunks). |
-| **Reranking** | An optional second pass that re-sorts search results more carefully. |
-| **Citation** | A reference showing which document or session supports a claim. |
-| **Hallucination** | When the AI states something that isn't in the records. We test for this. |
-| **Prompt injection** | Text inside a document that tries to trick the AI ("ignore your rules"). |
-| **Ingestion** | The process of turning uploaded files into searchable chunks. |
-| **Authentication** | Proving who you are (logging in). |
-| **Authorization** | Checking what you're allowed to do (which patients you can see). |
-| **JWT (token)** | A signed "wristband" the backend gives you after login; sent with every request. |
-| **Hashing** | One-way scrambling of passwords so they can't be read even if the database leaks. |
-| **Audit log** | A record of who accessed which patient and when. |
-| **Seed data** | Fake data loaded into the database so you have something to test with. |
-| **Evaluation (eval)** | A fixed set of test questions with known answers, used to measure AI quality. |
-| **PR (Pull Request)** | A request to merge your branch into the main code, reviewed by a teammate. |
-| **CI** | Continuous Integration: tests run automatically on every PR (GitHub Actions). |
-| **HIPAA** | US health-privacy law. Real deployment would need it; our class project uses fake data. |
+| Term | Meaning |
+|------|---------|
+| **API / Endpoint** | URLs the frontend calls to get or send data; one URL = one endpoint (e.g. `GET /patients`) |
+| **Frontend / Backend** | The website users see (React) / the server behind it (FastAPI, Python) |
+| **FastAPI** | Python library for APIs; auto-generates the `/docs` page |
+| **React** | JavaScript library for building pages from reusable components |
+| **TypeScript** | JavaScript with types, which catches mistakes early |
+| **Tailwind** | Styling via class names, e.g. `className="p-4 rounded"` |
+| **React Query** | Fetches and caches API data; tracks loading/error states |
+| **PostgreSQL** | Database of tables (sheets), rows (records), and columns (fields) |
+| **SQLAlchemy** | Lets Python use database tables as classes |
+| **Foreign key** | Column pointing to another table's row (e.g. `sessions.patient_id`) |
+| **Migration** | Script that safely changes database structure (Alembic) |
+| **Object storage / MinIO** | File storage; MinIO is a free local S3-compatible version |
+| **Docker / docker compose** | Runs software in identical containers / starts several at once |
+| **.env** | Settings and secrets file. Never commit it |
+| **venv** | A private folder of Python packages for this project |
+| **LLM** | Large Language Model, the AI that reads and writes text (OpenAI) |
+| **Prompt / System prompt** | What we send the AI / its permanent rules |
+| **RAG** | Retrieval-Augmented Generation: find relevant text, then have the AI answer from it |
+| **Embedding / Vector** | List of numbers representing text meaning |
+| **Vector database (Qdrant)** | Finds vectors with similar meaning quickly |
+| **Chunk / Overlap** | Small document piece (~500–800 tokens) / words repeated between chunks so ideas aren't split |
+| **Token** | Unit AIs count text in (~¾ of a word) |
+| **Metadata / Payload** | Labels stored with each chunk (patient_id, date, …) |
+| **Filter** | Rule limiting results, e.g. only `patient_id = 3` |
+| **Top-k** | Number of search results kept (e.g. 8) |
+| **Reranking** | Optional second pass that re-sorts results more accurately |
+| **Citation** | Reference to the document or session supporting a claim |
+| **Hallucination** | AI stating something not in the records |
+| **Prompt injection** | Document text trying to trick the AI ("ignore your rules") |
+| **Ingestion** | Turning uploaded files into searchable chunks |
+| **Authentication / Authorization** | Proving who you are / checking what you may access |
+| **JWT** | Signed login token sent with every request |
+| **Hashing** | One-way scrambling of passwords |
+| **Audit log** | Record of who accessed which patient and when |
+| **Seed data** | Fake data loaded for testing |
+| **Evaluation (eval)** | Fixed test questions with known answers to measure AI quality |
+| **PR (Pull Request)** | Request to merge your branch, reviewed by a teammate |
+| **CI** | Tests run automatically on every PR (GitHub Actions) |
+| **HIPAA** | US health-privacy law; needed for real deployment, not this class project |
