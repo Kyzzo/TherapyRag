@@ -3,8 +3,8 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
  
 LOG_FILE = "chat_log.txt"   # file where every chat message is saved
-HOST_NAME = "patientchat"   # the name in the address bar (needs a one-time setup, see below)
-PORT = 8000                 # the page will open at http://patientchat:8000
+HOST_NAME = "localhost"     # the name in the address bar
+PORT = 8080                 # the page will open at http://localhost:8080 (8000 is the backend's port)
 
  
 # PART 1: THE PAGE (HTML, CSS, JavaScript)
@@ -149,7 +149,7 @@ class Handler(BaseHTTPRequestHandler):
  
 
 # PART 5: START THE APP
-# Runs when you type: python3 chat_app_web.py
+# Runs when you type: python Phase1Frontend/app.py
 
 if __name__ == "__main__":
     print(f"Open http://{HOST_NAME}:{PORT} in your browser (Ctrl+C to stop)")
