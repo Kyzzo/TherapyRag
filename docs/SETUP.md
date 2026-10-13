@@ -75,8 +75,9 @@ Sign-in uses **Clerk**. A team leader sets it up once (see "Clerk setup" below) 
 1. Create a free account at https://clerk.com and a new application named **TheraRag**, with **Email** and **Password** sign-in turned on.
 2. **Dashboard → API keys:** copy the Publishable key (`pk_test_...`) and Secret key (`sk_test_...`). Share them in team chat, never in git.
 3. **Dashboard → Users → Create user**, twice: `demo@therarag.dev` and `other@therarag.dev`, with the same password. Share the password in team chat.
+4. **Dashboard → Access mode → Invite-only**, then save. Now only people you invite or create can sign up. To add a teammate, invite them or create their user in the dashboard.
 
-The first time each demo account signs in, the backend links it to the matching therapist from the seed script. Anyone else who signs up gets an empty account until they're given access to patients.
+The first time each demo account signs in, the backend links it to the matching therapist from the seed script. Other new accounts start with no patients until they add or are given one.
 
 ## Notes
 
