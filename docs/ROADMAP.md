@@ -6,9 +6,9 @@
 |------|-------|-------|-------------|
 | 1 | Oct 5 – 11 | Setup & Phase 1 ✅ | Phase 1 scripts |
 | **2** | **Oct 12 – 18 ← now** | Sign-in, patients & Phase 2 RAG | Therapist sees only their patients |
-| 3 | Oct 19 – 25 | Upload → searchable | Upload in the browser → searchable |
+| 3 | Oct 19 – 25 | Add patients + upload → searchable | New therapist adds a patient, uploads → searchable |
 | 4 | Oct 26 – Nov 1 | AI answers in the app ⭐ midpoint | Ask in the browser → cited answer |
-| 5 | Nov 2 – 8 | Profile & summaries | Full profile with summaries + notes |
+| 5 | Nov 2 – 8 | Profile, summaries & transfers | Full profile; transfer a patient |
 | 6 | Nov 9 – 15 | Quality & safety | Passes hallucination, injection, isolation tests |
 | 7 | Nov 16 – 22 | Polish 🧊 freeze Wednesday | Works on a fresh computer |
 | 8 | Nov 23 – 29 | Demo (Thanksgiving Thu Nov 26) | Final presentation |
@@ -19,7 +19,7 @@
 
 - ✅ Repo created, everyone added; setup guide (`docs/SETUP.md`); switched to OpenAI
 - ✅ Phase 1: LLM script (Talan), database insert/read demo (Ryann), chat page prototype (Michael)
-- ✅ Ahead of schedule (Talan, branch `features/phase2-rag`): Phase 2 RAG, retrieval evaluation (83%), 19 fictional records incl. conflict + injection test records, RustFS fix for Docker
+- ✅ Ahead of schedule (Talan, merged in PR #3): Phase 2 RAG, retrieval evaluation (83%), 19 fictional records incl. conflict + injection test records, RustFS fix for Docker, Clerk sign-in
 - ⬜ Carried into Week 2: protect `main`, project board
 
 ---
@@ -31,12 +31,13 @@
 **👑 Leaders (Talan, Michael)**
 - [ ] Protect `main`: require PRs, block force pushes
 - [ ] Project board + GitHub Issues for this week, assigned by name
-- [ ] Review and merge `features/phase2-rag`, then `features/clerk-auth`
+- [x] Review and merge Phase 2 RAG and Clerk sign-in (PR #3)
 - [ ] Michael: set up the team's Clerk app + 2 demo users ("Clerk setup" in `docs/SETUP.md`); share keys in team chat
 - [ ] Decide whether the patient interface is in scope (see Stretch below)
+- [ ] Decide where the final demo runs: on a laptop (simplest; recommended) or hosted online (adds Week 6–7 work for Joseph)
 
 **🎨 Frontend (Sylvie, Michael)**
-- [ ] Both: run the full app ("Full app" in `docs/SETUP.md`), sign in as demo, read `frontend/src/`
+- [ ] Both: run the full app ("Full app" in `docs/SETUP.md`), sign in as demo, read `frontend/src/`; commit `frontend/package-lock.json` so everyone installs the same versions
 - [ ] Sylvie: sketch Dashboard, Patient Profile, Chat; style the Clerk sign-in/sign-up forms to match (Clerk `appearance` option)
 - [ ] Michael: patient list search box
 
@@ -55,30 +56,32 @@
 
 **🛡️ QA (Joseph)**
 - [ ] `docker compose up -d` works on every machine
-- [ ] GitHub Actions runs `pytest` on every PR
+- [ ] GitHub Actions runs `pytest` on every PR (install only what the tests import, not PyTorch, to keep it fast)
 - [ ] API tests: no token → 401, bad token → 401, therapist A can't open B's patient (token checks are already unit-tested in `tests/test_clerk_auth.py`)
 
 🏁 `demo@therarag.dev` sees Alex and Jordan; `other@therarag.dev` sees only Sam. Tests prove it.
 
 ---
 
-## Week 3: Upload → Searchable (Oct 19 – 25)
+## Week 3: Add Patients + Upload → Searchable (Oct 19 – 25)
 
-🎯 Upload a file in the browser → it becomes searchable.
+🎯 A new therapist can add a patient and upload a dated transcript in the browser → it appears on the timeline and becomes searchable.
 
 **👑 Leaders**
 - [ ] Backend + RAG confirm chunk metadata (`rag/ingest.py`)
 
 **🎨 Frontend**
-- [ ] Sylvie: profile layout (header, timeline, documents, chat); session timeline
-- [ ] Michael: upload form + status badges (pending / processing / processed / failed), auto-refreshing
+- [ ] Sylvie: "Add patient" form on the dashboard; profile layout (header, timeline, documents, chat); session timeline
+- [ ] Michael: upload form with a **record date** (+ "this is a session transcript" option) and status badges (pending / processing / processed / failed), auto-refreshing
 
 **🗄️ Backend**
+- [ ] Ryann: `POST /patients` (the creating therapist automatically gets access); `POST /patients/{id}/sessions`
+- [ ] Ryann: upload accepts a record date (saved as `document_date`); a session transcript upload also creates the session, so it shows on the timeline
 - [ ] Ryann: upload validation (pdf/docx/txt, ≤10 MB); list documents; download original (with access check)
 - [ ] Michael: audit log on every patient view, upload, and question
 
 **🔎 RAG (Talan)**
-- [ ] Upload in the browser → `processed` → chunks visible in the Qdrant dashboard with `patient_id`
+- [ ] Upload in the browser → `processed` → chunks visible in the Qdrant dashboard with `patient_id` and the **record date** (not the upload date)
 - [ ] Chunk-size experiment (e.g. 450 vs 200 words); keep whichever scores better in `run_retrieval_eval.py`
 
 **🤖 LLM**
@@ -87,10 +90,11 @@
 
 **🛡️ QA (Joseph)**
 - [ ] Upload tests: `.exe` rejected, 50 MB rejected, empty file → `failed`
+- [ ] Test: a therapist who creates a patient can see it; other therapists can't
 - [ ] No patient text in server logs
 - [ ] Grow `evaluation/retrieval_questions.csv` to 30 questions
 
-🏁 Upload a transcript in the browser → `processed` → searchable.
+🏁 A new Clerk account adds a patient, uploads a dated transcript → it's on the timeline, `processed`, and searchable.
 
 ---
 
@@ -124,27 +128,29 @@
 
 ---
 
-## Week 5: Profile & Summaries (Nov 2 – 8)
+## Week 5: Profile, Summaries & Transfers (Nov 2 – 8)
 
-🎯 Complete patient profile.
+🎯 Complete patient profile, and a patient can be transferred to another therapist.
 
 **🎨 Frontend**
-- [ ] Sylvie: AI summary box with warning label; diagnoses section
-- [ ] Michael: notes (add, edit); chat history sidebar
+- [ ] Sylvie: AI summary box with warning label; diagnoses section (+ add diagnosis form); current and previous therapists
+- [ ] Michael: notes (add, edit); chat history sidebar; "Transfer patient" button (enter the new therapist's email)
 
 **🗄️ Backend**
-- [ ] Ryann: notes edit/delete (author only)
-- [ ] Michael: save session summaries to `sessions.summary`
+- [ ] Ryann: notes edit/delete (author only); `POST /patients/{id}/diagnoses`
+- [ ] Michael: transfer endpoint. Sets `ended_at` on the current therapist's access and gives the new therapist (found by email) access, so the history is kept
+- [ ] Michael: return current + previous therapists with the patient profile; save session summaries to `sessions.summary`
 
 **🔎 RAG + 🤖 LLM**
 - [ ] Talan: session summarization (each transcript → short summary, shown on the timeline)
-- [ ] Talan: patient overview with sections (Background, Recurring Themes, Diagnoses, Recent Sessions, Open Questions), every claim cited
+- [ ] Talan: patient overview with sections (Background, Treatment Goals, Recurring Themes, Diagnoses, Recent Sessions, Open Questions), every claim cited
 - [ ] Joseph: check summaries against the records for invented facts
 
 **🛡️ QA (Joseph)**
 - [ ] Tests: audit rows created; B can't read A's notes; summaries never mix patients
+- [ ] Transfer tests: after a transfer the old therapist gets 403, the new one has access, and the old therapist's private notes stay private
 
-🏁 Profile shows info, timeline with session summaries, diagnoses, documents, AI summary, notes, chat history.
+🏁 Profile shows info, therapists, timeline with session summaries, diagnoses, documents, AI summary (incl. treatment goals), notes, chat history. A transfer works end to end.
 
 ---
 
@@ -175,6 +181,7 @@
 - [ ] Write and complete `docs/SECURITY_CHECKLIST.md`
 - [ ] Break-in attempts: edited URL IDs, another therapist's token, weird files
 - [ ] Dockerfiles for backend + frontend (one-command start)
+- [ ] Only if the team chose a hosted demo (Week 2): deploy the stack and switch Clerk to the hosted address
 
 🏁 Safety tests pass; no critical checklist items open.
 
@@ -212,12 +219,14 @@ Listed under Frontend's goals. Minimal version: a patient logs in and sees their
 ## If behind, cut in this order
 
 1. Patient interface
-2. Reranking
-3. Date filtering
-4. Edit/delete notes (keep add)
-5. Document viewer (keep download)
-6. Chat history sidebar (keep current chat)
+2. Hosted demo (run it on a laptop)
+3. Reranking
+4. Date filtering
+5. Edit/delete notes (keep add)
+6. Add-diagnosis form (diagnoses still come from records and the seed)
+7. Document viewer (keep download)
+8. Chat history sidebar (keep current chat)
 
-**Never cut:** sign-in, access checks, `patient_id` filter, citations, "insufficient evidence."
+**Never cut:** sign-in, access checks, `patient_id` filter, citations, "insufficient evidence," adding patients + uploading dated records, patient transfer.
 
 **Out of scope:** live transcription, treatment recommendations, automated diagnosis, external health-record integrations, HIPAA compliance.
