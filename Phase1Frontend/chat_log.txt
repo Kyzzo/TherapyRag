@@ -6,3 +6,11 @@ You: hello
 
 Saved: hello
 
+You: hi
+
+Saved: hi
+
+You: hey
+
+Saved: hey
+
