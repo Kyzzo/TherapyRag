@@ -12,7 +12,7 @@ python-dotenv           # reads the .env file
 pyjwt[crypto]           # checks Clerk sign-in tokens
 
 # File storage
-boto3                   # talks to S3 / MinIO
+boto3                   # talks to S3 / RustFS
 
 # RAG
 qdrant-client>=1.10
