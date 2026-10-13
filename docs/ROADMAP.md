@@ -39,7 +39,7 @@
 **🎨 Frontend (Sylvie, Michael)**
 - [ ] Both: run the full app ("Full app" in `docs/SETUP.md`), sign in as demo, read `frontend/src/`; commit `frontend/package-lock.json` so everyone installs the same versions
 - [ ] Sylvie: sketch Dashboard, Patient Profile, Chat; style the Clerk sign-in/sign-up forms to match (Clerk `appearance` option)
-- [ ] Michael: patient list search box
+- [ ] Sylvie: patient list search box
 
 **🗄️ Backend (Ryann, Michael)**
 - [ ] Ryann: ER diagram from `models.py`; list missing tables/columns
@@ -76,7 +76,7 @@
 
 **🗄️ Backend**
 - [ ] Ryann: `POST /patients` (the creating therapist automatically gets access); `POST /patients/{id}/sessions`
-- [ ] Ryann: protect patient creation: **block duplicates** (same name + date of birth → error suggesting a transfer instead) and **log it** (`log_action(..., "create_patient")`)
+- [ ] Ryann: protect patient creation: **block duplicates** (same name + date of birth → error suggesting a transfer instead) and **log it** (`log_action(..., "create_patient")`); write the tests: duplicate blocked, each creation adds an audit row
 - [ ] Ryann: upload accepts a record date (saved as `document_date`); a session transcript upload also creates the session, so it shows on the timeline
 - [ ] Ryann: upload validation (pdf/docx/txt, ≤10 MB); list documents; download original (with access check)
 - [ ] Michael: audit log on every patient view, upload, and question
@@ -92,10 +92,9 @@
 **🛡️ QA (Joseph)**
 - [ ] Upload tests: `.exe` rejected, 50 MB rejected, empty file → `failed`
 - [ ] Test: a therapist who creates a patient can see it; other therapists can't
-- [ ] Test: creating the same patient twice (name + date of birth) is blocked; each creation adds an audit row
 - [ ] Check by hand: an uninvited email can't sign up through Clerk
 - [ ] No patient text in server logs
-- [ ] Grow `evaluation/retrieval_questions.csv` to 30 questions
+- [ ] Talan + Joseph: grow `evaluation/retrieval_questions.csv` to 30 questions (6 new each)
 
 🏁 A new Clerk account adds a patient, uploads a dated transcript → it's on the timeline, `processed`, and searchable.
 
@@ -113,8 +112,7 @@
 - [ ] Sylvie: sources under each answer (date, file, preview); click → open the document
 
 **🗄️ Backend**
-- [ ] Ryann: `/chat` saves messages + sources; `/conversations` and `/messages`
-- [ ] Michael: return sources when loading old chat messages
+- [ ] Ryann: `/chat` saves messages + sources; `/conversations` and `/messages`; return sources when loading old chat messages
 
 **🔎 RAG (Talan)**
 - [ ] Date filtering ("past 6 sessions") in `retrieve.py`
@@ -137,7 +135,8 @@
 
 **🎨 Frontend**
 - [ ] Sylvie: AI summary box with warning label; diagnoses section (+ add diagnosis form); current and previous therapists
-- [ ] Michael: notes (add, edit); chat history sidebar; "Transfer patient" button (enter the new therapist's email)
+- [ ] Sylvie: notes (add, edit); chat history sidebar
+- [ ] Michael: "Transfer patient" button (enter the new therapist's email)
 
 **🗄️ Backend**
 - [ ] Ryann: notes edit/delete (author only); `POST /patients/{id}/diagnoses`
@@ -170,7 +169,7 @@
 
 **🗄️ Backend**
 - [ ] Ryann: error messages never include patient data; input length limits
-- [ ] Michael: enforce `access_level` and `ended_at` (ended assignments lose access)
+- [ ] Ryann: enforce `access_level` and `ended_at` (ended assignments lose access)
 
 **🔎 RAG (Talan)**
 - [ ] Fix the worst retrieval misses; optional reranker, kept only if the eval improves
