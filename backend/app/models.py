@@ -19,7 +19,7 @@ class Therapist(Base):
     therapist_id: Mapped[int] = mapped_column(primary_key=True)
     name: Mapped[str] = mapped_column(String(200))
     email: Mapped[str] = mapped_column(String(200), unique=True)
-    password_hash: Mapped[str] = mapped_column(String(200))  # never store plain passwords
+    clerk_user_id: Mapped[str | None] = mapped_column(String(100), unique=True)  # links to the Clerk account; set on first sign-in
     role: Mapped[str] = mapped_column(String(50), default="therapist")  # "therapist" or "admin"
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 
@@ -75,6 +75,7 @@ class Document(Base):
     document_type: Mapped[str] = mapped_column(String(50))  # "session_transcript", "diagnosis_record", "clinical_note"
     file_name: Mapped[str] = mapped_column(String(300))
     storage_path: Mapped[str] = mapped_column(String(500))
+    document_date: Mapped[date | None]  # date the record was written (e.g. a diagnosis date), if known
     processing_status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/processing/processed/failed
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

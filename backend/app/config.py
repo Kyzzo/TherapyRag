@@ -16,8 +16,9 @@ S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "therarag")
 S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "therarag-secret")
 S3_BUCKET = os.getenv("S3_BUCKET", "therarag-documents")
 
-JWT_SECRET = os.getenv("JWT_SECRET", "change-me")
-JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "60"))
+# Sign-in is handled by Clerk. The publishable key is shared with the frontend (Vite reads VITE_* variables).
+CLERK_PUBLISHABLE_KEY = os.getenv("VITE_CLERK_PUBLISHABLE_KEY", "")
+CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY", "")
 
 # The OpenAI SDK reads OPENAI_API_KEY from the environment by itself.
 OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")

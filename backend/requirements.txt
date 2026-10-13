@@ -9,8 +9,7 @@ psycopg[binary]         # PostgreSQL driver
 python-dotenv           # reads the .env file
 
 # Security
-bcrypt                  # password hashing
-pyjwt                   # login tokens
+pyjwt[crypto]           # checks Clerk sign-in tokens
 
 # File storage
 boto3                   # talks to S3 / MinIO

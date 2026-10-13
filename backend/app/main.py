@@ -19,8 +19,8 @@ from app.routers import auth, chat, documents, notes, patients
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # Runs once when the server starts.
-    # TODO (Backend, Week 2): replace create_all with Alembic migrations.
-    Base.metadata.create_all(engine)  # create database tables if missing
+    # Creates missing tables only. Changed a table? Run `docker compose down -v` and reseed.
+    Base.metadata.create_all(engine)
     storage.ensure_bucket()           # create file-storage bucket if missing
     ensure_collection()               # create Qdrant collection if missing
     yield

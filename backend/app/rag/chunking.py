@@ -30,3 +30,17 @@ def split_into_chunks(text: str, chunk_words: int = CHUNK_WORDS, overlap_words: 
             break  # that was the last piece
         start += chunk_words - overlap_words
     return chunks
+
+
+def build_chunks(pages: list[tuple[int, str]], metadata: dict) -> tuple[list[str], list[dict]]:
+    """
+    Splits every page of ONE document into chunks.
+    Returns (chunk texts, payloads). Each payload = the document's metadata + page_number, chunk_index, text.
+    """
+    texts: list[str] = []
+    payloads: list[dict] = []
+    for page_number, page_text in pages:
+        for chunk in split_into_chunks(page_text):
+            payloads.append({**metadata, "page_number": page_number, "chunk_index": len(texts), "text": chunk})
+            texts.append(chunk)
+    return texts, payloads

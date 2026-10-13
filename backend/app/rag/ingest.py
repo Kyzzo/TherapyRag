@@ -11,7 +11,7 @@ from sqlalchemy.orm import Session
 from app import storage
 from app.database import SessionLocal
 from app.models import Document, TherapySession
-from app.rag.chunking import split_into_chunks
+from app.rag.chunking import build_chunks
 from app.rag.embeddings import embed_texts
 from app.rag.extract import extract_text
 from app.rag.vector_store import store_chunks
@@ -28,28 +28,20 @@ def ingest_document(db: Session, document: Document) -> None:
         file_bytes = storage.load_file(document.storage_path)
         pages = extract_text(file_bytes, document.file_name)
 
-        # The date we show in citations: the session date if linked, otherwise the upload date
+        # The date we show in citations: the session date, else the document's own date, else the upload date
         session = db.get(TherapySession, document.session_id) if document.session_id else None
-        record_date = session.session_date if session else document.created_at.date()
+        record_date = session.session_date if session else document.document_date or document.created_at.date()
 
         # 2. Clean and split into chunks, attaching labels (metadata) to each one
-        chunk_texts: list[str] = []
-        payloads: list[dict] = []
-        for page_number, page_text in pages:
-            for chunk in split_into_chunks(page_text):
-                payloads.append({
-                    "patient_id": document.patient_id,  # ⚠️ required for patient filtering
-                    "session_id": document.session_id,
-                    "document_id": document.document_id,
-                    "therapist_id": document.uploaded_by,
-                    "document_type": document.document_type,
-                    "file_name": document.file_name,
-                    "date": record_date.isoformat(),
-                    "page_number": page_number,
-                    "chunk_index": len(chunk_texts),
-                    "text": chunk,
-                })
-                chunk_texts.append(chunk)
+        chunk_texts, payloads = build_chunks(pages, {
+            "patient_id": document.patient_id,  # ⚠️ required for patient filtering
+            "session_id": document.session_id,
+            "document_id": document.document_id,
+            "therapist_id": document.uploaded_by,
+            "document_type": document.document_type,
+            "file_name": document.file_name,
+            "date": record_date.isoformat(),
+        })
 
         if not chunk_texts:
             raise ValueError("No text found in document")

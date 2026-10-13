@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.database import Base
 from app.models import Patient, Therapist, TherapistPatientAccess
-from app.security import create_access_token, hash_password, require_patient_access, verify_password
+from app.security import require_patient_access
 
 
 @pytest.fixture
@@ -27,8 +27,8 @@ def db():
 
 @pytest.fixture
 def two_therapists_two_patients(db):
-    therapist_a = Therapist(name="A", email="a@test.dev", password_hash="x")
-    therapist_b = Therapist(name="B", email="b@test.dev", password_hash="x")
+    therapist_a = Therapist(name="A", email="a@test.dev")
+    therapist_b = Therapist(name="B", email="b@test.dev")
     patient_1 = Patient(name="Patient One")
     patient_2 = Patient(name="Patient Two")
     db.add_all([therapist_a, therapist_b, patient_1, patient_2])
@@ -58,14 +58,3 @@ def test_ended_access_is_blocked(db, two_therapists_two_patients):
     db.commit()
     with pytest.raises(HTTPException):
         require_patient_access(db, therapist_a.therapist_id, patient_1.patient_id)
-
-
-def test_password_hashing():
-    hashed = hash_password("secret123")
-    assert hashed != "secret123"  # never stored as plain text
-    assert verify_password("secret123", hashed)
-    assert not verify_password("wrong", hashed)
-
-
-def test_token_is_created():
-    assert isinstance(create_access_token(1), str)

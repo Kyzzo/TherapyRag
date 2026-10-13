@@ -1,22 +1,29 @@
 // Decides which page to show based on the URL.
+import { useAuth } from "@clerk/react";
 import type { ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
-import { isLoggedIn } from "./api";
+import { setTokenGetter } from "./api";
 import DashboardPage from "./pages/DashboardPage";
-import LoginPage from "./pages/LoginPage";
 import PatientPage from "./pages/PatientPage";
+import SignInPage from "./pages/SignInPage";
+import SignUpPage from "./pages/SignUpPage";
 
-// Sends people to /login if they aren't logged in.
-function RequireLogin({ children }: { children: ReactNode }) {
-  return isLoggedIn() ? children : <Navigate to="/login" replace />;
+// Sends people to /sign-in if they aren't signed in.
+function RequireSignIn({ children }: { children: ReactNode }) {
+  const { isLoaded, isSignedIn, getToken } = useAuth();
+  if (!isLoaded) return <p className="p-8">Loading…</p>;
+  if (!isSignedIn) return <Navigate to="/sign-in" replace />;
+  setTokenGetter(getToken); // api.ts sends this token with every request
+  return children;
 }
 
 export default function App() {
   return (
     <Routes>
-      <Route path="/login" element={<LoginPage />} />
-      <Route path="/" element={<RequireLogin><DashboardPage /></RequireLogin>} />
-      <Route path="/patients/:patientId" element={<RequireLogin><PatientPage /></RequireLogin>} />
+      <Route path="/sign-in/*" element={<SignInPage />} />
+      <Route path="/sign-up/*" element={<SignUpPage />} />
+      <Route path="/" element={<RequireSignIn><DashboardPage /></RequireSignIn>} />
+      <Route path="/patients/:patientId" element={<RequireSignIn><PatientPage /></RequireSignIn>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
   );

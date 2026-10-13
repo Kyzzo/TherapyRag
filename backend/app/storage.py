@@ -1,5 +1,5 @@
 """
-Saves and loads original uploaded files in object storage (MinIO locally, S3 in the cloud).
+Saves and loads original uploaded files in object storage (RustFS locally, S3 in the cloud).
 The database only keeps the file's "key" (its path), not the file itself.
 
 Owner: Backend Engineer
