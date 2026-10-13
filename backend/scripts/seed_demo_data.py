@@ -8,31 +8,21 @@ Creates:
   demo@therarag.dev  / demo1234  -> can see Alex Rivera and Jordan Lee
   other@therarag.dev / demo1234  -> can see Sam Patel only   (for testing patient isolation)
 
+The list of demo files is data/demo/documents.csv.
 To start over:  docker compose down -v  then  docker compose up -d  and run this again.
 """
 
 from datetime import date
-from pathlib import Path
 
 from sqlalchemy import select
 
 from app import storage
 from app.database import Base, SessionLocal, engine
 from app.models import Diagnosis, Document, Patient, Therapist, TherapistPatientAccess, TherapySession
+from app.rag.demo_index import DEMO_FOLDER, load_demo_documents
 from app.rag.ingest import ingest_document
 from app.rag.vector_store import ensure_collection
 from app.security import hash_password
-
-DEMO_FOLDER = Path(__file__).resolve().parents[2] / "data" / "demo"
-
-# (patient name, file name, document type, session date)
-DEMO_FILES = [
-    ("Alex Rivera", "alex_diagnosis_record.txt", "diagnosis_record", date(2026, 8, 30)),
-    ("Alex Rivera", "alex_session_2026-09-12.txt", "session_transcript", date(2026, 9, 12)),
-    ("Alex Rivera", "alex_session_2026-09-19.txt", "session_transcript", date(2026, 9, 19)),
-    ("Jordan Lee", "jordan_session_2026-09-15.txt", "session_transcript", date(2026, 9, 15)),
-    ("Sam Patel", "sam_session_2026-09-10.txt", "session_transcript", date(2026, 9, 10)),
-]
 
 
 def main() -> None:
@@ -75,13 +65,15 @@ def main() -> None:
     db.commit()
 
     # --- Sessions + documents, then run each through the ingestion pipeline ---
-    for patient_name, file_name, document_type, session_date in DEMO_FILES:
-        patient = patients[patient_name]
-        therapist = owner[patient_name]
+    for row in load_demo_documents():
+        file_name, document_type = row["file"], row["document_type"]
+        record_date = date.fromisoformat(row["date"])
+        patient = patients[row["patient"]]
+        therapist = owner[row["patient"]]
 
         session_id = None
         if document_type == "session_transcript":
-            session = TherapySession(patient_id=patient.patient_id, therapist_id=therapist.therapist_id, session_date=session_date)
+            session = TherapySession(patient_id=patient.patient_id, therapist_id=therapist.therapist_id, session_date=record_date)
             db.add(session)
             db.flush()
             session_id = session.session_id
@@ -96,6 +88,7 @@ def main() -> None:
             document_type=document_type,
             file_name=file_name,
             storage_path=storage_path,
+            document_date=record_date,
         )
         db.add(document)
         db.commit()

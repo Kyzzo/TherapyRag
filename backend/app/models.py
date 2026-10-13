@@ -75,6 +75,7 @@ class Document(Base):
     document_type: Mapped[str] = mapped_column(String(50))  # "session_transcript", "diagnosis_record", "clinical_note"
     file_name: Mapped[str] = mapped_column(String(300))
     storage_path: Mapped[str] = mapped_column(String(500))
+    document_date: Mapped[date | None]  # date the record was written (e.g. a diagnosis date), if known
     processing_status: Mapped[str] = mapped_column(String(20), default="pending")  # pending/processing/processed/failed
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
 

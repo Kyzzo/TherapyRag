@@ -44,7 +44,8 @@ flowchart TB
 
 ```
 ├── Phase1Talan/        Phase 1: ask an AI about a text file
-├── docker-compose.yml  Starts Postgres, Qdrant, MinIO                 [QA]
+├── Phase2Talan/        Phase 2: RAG over the demo records (no Docker)
+├── docker-compose.yml  Starts Postgres, Qdrant, RustFS                [QA]
 ├── .env.example        Settings template → copy to .env               [QA]
 ├── docs/               Guides                                         [Leaders]
 ├── data/demo/          FICTIONAL patient records                      [QA]

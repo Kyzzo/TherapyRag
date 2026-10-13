@@ -27,29 +27,38 @@ Run in **Git Bash**, in order. Requires Git, Python 3.11+, Node.js 20+, Docker D
    python Phase1Talan/ask.py
    ```
 
+## Phase 2 (RAG, no Docker)
+
+6. Install RAG packages, then run
+   ```bash
+   pip install sentence-transformers qdrant-client pypdf python-docx
+   python Phase2Talan/ask.py
+   python evaluation/run_retrieval_eval.py
+   ```
+
 ## Full app (later phases)
 
-6. Install backend packages (~2 GB, first time only)
+7. Install backend packages (first time only)
    ```bash
    pip install -r backend/requirements.txt
    ```
-7. Start databases (Docker Desktop must be open). Dashboards: Qdrant http://localhost:6333/dashboard, MinIO http://localhost:9001 (login in `.env`)
+8. Start databases (Docker Desktop must be open). Dashboards: Qdrant http://localhost:6333/dashboard, RustFS http://localhost:9001 (login in `.env`)
    ```bash
    docker compose up -d
    ```
-8. Load demo data and start the backend → http://localhost:8000/docs
+9. Load demo data and start the backend → http://localhost:8000/docs
    ```bash
    cd backend
    python -m scripts.seed_demo_data
    uvicorn app.main:app --reload
    ```
-9. In a **new terminal** (project folder), start the frontend → http://localhost:5173 (login: `demo@therarag.dev` / `demo1234`)
+10. In a **new terminal** (project folder), start the frontend → http://localhost:5173 (login: `demo@therarag.dev` / `demo1234`)
    ```bash
    cd frontend
    npm install
    npm run dev
    ```
-10. Run tests (optional, new terminal in project folder)
+11. Run tests (optional, new terminal in project folder)
     ```bash
     cd backend && source .venv/Scripts/activate && pytest
     ```
@@ -60,4 +69,5 @@ Run in **Git Bash**, in order. Requires Git, Python 3.11+, Node.js 20+, Docker D
 - **New terminal?** Re-activate first: `source backend/.venv/Scripts/activate`
 - **Mac/Linux:** use `.venv/bin/activate` instead of `.venv/Scripts/activate`, and `sed -i ''` instead of `sed -i`
 - **Stop:** `Ctrl + C` for servers, `docker compose down` for databases (`down -v` also wipes data)
+- **Seeded before Oct 12?** The database tables changed. Run `docker compose down -v`, then steps 8–9 again.
 - **`No module named ...`:** the venv isn't active. Repeat step 3's `source` line.

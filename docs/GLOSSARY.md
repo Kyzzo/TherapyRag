@@ -13,7 +13,7 @@
 | **SQLAlchemy** | Lets Python use database tables as classes |
 | **Foreign key** | Column pointing to another table's row (e.g. `sessions.patient_id`) |
 | **Migration** | Script that safely changes database structure (Alembic) |
-| **Object storage / MinIO** | File storage; MinIO is a free local S3-compatible version |
+| **Object storage / RustFS** | File storage; RustFS is a free local S3-compatible version |
 | **Docker / docker compose** | Runs software in identical containers / starts several at once |
 | **.env** | Settings and secrets file. Never commit it |
 | **venv** | A private folder of Python packages for this project |

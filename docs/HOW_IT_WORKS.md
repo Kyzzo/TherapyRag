@@ -73,7 +73,7 @@ AI summaries are labeled: *"AI-generated summary. Verify against original record
 |------|-------|
 | Therapists, patients, sessions, diagnoses, notes, chats, audit logs | PostgreSQL |
 | Text chunks as vectors | Qdrant |
-| Original files | Object storage (MinIO) |
+| Original files | Object storage (RustFS) |
 
 ## Security
 

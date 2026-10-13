@@ -26,19 +26,21 @@ services:
       - qdrant_data:/qdrant/storage
 
   # File storage (S3-compatible) for original uploads. Console: http://localhost:9001
-  minio:
-    image: minio/minio:latest
-    command: server /data --console-address ":9001"
+  # RustFS is a drop-in MinIO replacement (MinIO stopped publishing free Docker images in 2025).
+  rustfs:
+    image: rustfs/rustfs:latest
+    command: /data
     environment:
-      MINIO_ROOT_USER: ${S3_ACCESS_KEY}
-      MINIO_ROOT_PASSWORD: ${S3_SECRET_KEY}
+      RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY}
+      RUSTFS_SECRET_KEY: ${S3_SECRET_KEY}
+      RUSTFS_CONSOLE_ENABLE: "true"
     ports:
       - "9000:9000"
       - "9001:9001"
     volumes:
-      - minio_data:/data
+      - rustfs_data:/data
 
 volumes:
   postgres_data:
   qdrant_data:
-  minio_data:
+  rustfs_data:

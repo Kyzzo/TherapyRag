@@ -13,7 +13,8 @@ from qdrant_client.models import Distance, FieldCondition, Filter, MatchValue, P
 
 from app import config
 
-client = QdrantClient(url=config.QDRANT_URL)
+# QDRANT_URL is a server address (http://localhost:6333), or ":memory:" for a temporary in-memory database (no Docker)
+client = QdrantClient(location=config.QDRANT_URL)
 
 
 def ensure_collection() -> None:
@@ -24,8 +25,9 @@ def ensure_collection() -> None:
         collection_name=config.QDRANT_COLLECTION,
         vectors_config=VectorParams(size=config.EMBEDDING_SIZE, distance=Distance.COSINE),
     )
-    # An index on patient_id makes the patient filter fast.
-    client.create_payload_index(config.QDRANT_COLLECTION, field_name="patient_id", field_schema="integer")
+    # An index on patient_id makes the patient filter fast (only the Qdrant server supports it).
+    if config.QDRANT_URL != ":memory:":
+        client.create_payload_index(config.QDRANT_COLLECTION, field_name="patient_id", field_schema="integer")
 
 
 def store_chunks(vectors: list[list[float]], payloads: list[dict]) -> None:
