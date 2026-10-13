@@ -81,6 +81,8 @@ AI summaries are labeled: *"AI-generated summary. Verify against original record
 | Rule | Enforced in |
 |------|-------------|
 | Sign-in required (Clerk); every request's token is checked | `security.py` → `get_current_therapist()` |
+| Sign-up is invite-only, so strangers can't create accounts | Clerk dashboard → Access mode |
+| Patient creation blocks duplicates (name + date of birth) and is logged | `routers/patients.py` (Week 3) |
 | Only assigned patients visible | `security.py` → `require_patient_access()` (every patient endpoint) |
 | AI search limited to selected patient | `vector_store.py` → `search_patient_chunks()` |
 | Passwords handled by Clerk; we never store them | Clerk |

@@ -32,7 +32,7 @@
 - [ ] Protect `main`: require PRs, block force pushes
 - [ ] Project board + GitHub Issues for this week, assigned by name
 - [x] Review and merge Phase 2 RAG and Clerk sign-in (PR #3)
-- [ ] Michael: set up the team's Clerk app + 2 demo users ("Clerk setup" in `docs/SETUP.md`); share keys in team chat
+- [ ] Michael: set up the team's Clerk app + 2 demo users ("Clerk setup" in `docs/SETUP.md`); set **Access mode → Invite-only** so strangers can't sign up; share keys in team chat
 - [ ] Decide whether the patient interface is in scope (see Stretch below)
 - [ ] Decide where the final demo runs: on a laptop (simplest; recommended) or hosted online (adds Week 6–7 work for Joseph)
 
@@ -76,6 +76,7 @@
 
 **🗄️ Backend**
 - [ ] Ryann: `POST /patients` (the creating therapist automatically gets access); `POST /patients/{id}/sessions`
+- [ ] Ryann: protect patient creation: **block duplicates** (same name + date of birth → error suggesting a transfer instead) and **log it** (`log_action(..., "create_patient")`)
 - [ ] Ryann: upload accepts a record date (saved as `document_date`); a session transcript upload also creates the session, so it shows on the timeline
 - [ ] Ryann: upload validation (pdf/docx/txt, ≤10 MB); list documents; download original (with access check)
 - [ ] Michael: audit log on every patient view, upload, and question
@@ -91,6 +92,8 @@
 **🛡️ QA (Joseph)**
 - [ ] Upload tests: `.exe` rejected, 50 MB rejected, empty file → `failed`
 - [ ] Test: a therapist who creates a patient can see it; other therapists can't
+- [ ] Test: creating the same patient twice (name + date of birth) is blocked; each creation adds an audit row
+- [ ] Check by hand: an uninvited email can't sign up through Clerk
 - [ ] No patient text in server logs
 - [ ] Grow `evaluation/retrieval_questions.csv` to 30 questions
 
