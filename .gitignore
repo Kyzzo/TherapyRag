@@ -17,3 +17,7 @@ dist/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Phase1Frontend runtime data (created when the page runs)
+*.db
+chat_log.txt

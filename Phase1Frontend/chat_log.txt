@@ -1,8 +1,0 @@
-You: hi
-
-Saved: hi
-
-You: hello
-
-Saved: hello
-
