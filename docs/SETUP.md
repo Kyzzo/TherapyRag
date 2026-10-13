@@ -38,7 +38,14 @@ Run in **Git Bash**, in order. Requires Git, Python 3.11+, Node.js 20+, Docker D
 
 ## Full app (later phases)
 
-7. Install backend packages (first time only)
+Sign-in uses **Clerk**. A team leader sets it up once (see "Clerk setup" below) and shares the two keys and the demo password privately.
+
+7. Add the Clerk keys to `.env` (replace `pk_test_...` and `sk_test_...`), then install backend packages (first time only)
+   ```bash
+   sed -i "s|^VITE_CLERK_PUBLISHABLE_KEY=.*|VITE_CLERK_PUBLISHABLE_KEY=pk_test_...|" .env
+   sed -i "s|^CLERK_SECRET_KEY=.*|CLERK_SECRET_KEY=sk_test_...|" .env
+   pip install -r backend/requirements.txt
+   ```
    ```bash
    pip install -r backend/requirements.txt
    ```
@@ -52,7 +59,7 @@ Run in **Git Bash**, in order. Requires Git, Python 3.11+, Node.js 20+, Docker D
    python -m scripts.seed_demo_data
    uvicorn app.main:app --reload
    ```
-10. In a **new terminal** (project folder), start the frontend → http://localhost:5173 (login: `demo@therarag.dev` / `demo1234`)
+10. In a **new terminal** (project folder), start the frontend → http://localhost:5173 (sign in as `demo@therarag.dev` with the shared demo password)
    ```bash
    cd frontend
    npm install
@@ -63,11 +70,20 @@ Run in **Git Bash**, in order. Requires Git, Python 3.11+, Node.js 20+, Docker D
     cd backend && source .venv/Scripts/activate && pytest
     ```
 
+## Clerk setup (one person, once)
+
+1. Create a free account at https://clerk.com and a new application named **TheraRag**, with **Email** and **Password** sign-in turned on.
+2. **Dashboard → API keys:** copy the Publishable key (`pk_test_...`) and Secret key (`sk_test_...`). Share them in team chat, never in git.
+3. **Dashboard → Users → Create user**, twice: `demo@therarag.dev` and `other@therarag.dev`, with the same password. Share the password in team chat.
+
+The first time each demo account signs in, the backend links it to the matching therapist from the seed script. Anyone else who signs up gets an empty account until they're given access to patients.
+
 ## Notes
 
-- **`.env`:** each teammate makes their own. It's git-ignored, so your key isn't uploaded. Never put keys in `.env.example`. If a key leaks, delete it on the OpenAI website and make a new one.
+- **`.env`:** each teammate makes their own. It's git-ignored, so your keys aren't uploaded. Never put keys in `.env.example`. If a key leaks, delete it on the OpenAI or Clerk website and make a new one.
 - **New terminal?** Re-activate first: `source backend/.venv/Scripts/activate`
 - **Mac/Linux:** use `.venv/bin/activate` instead of `.venv/Scripts/activate`, and `sed -i ''` instead of `sed -i`
 - **Stop:** `Ctrl + C` for servers, `docker compose down` for databases (`down -v` also wipes data)
-- **Seeded before Oct 12?** The database tables changed. Run `docker compose down -v`, then steps 8–9 again.
+- **Seeded before Oct 13?** The database tables changed. Run `docker compose down -v`, then steps 8–9 again.
+- **`.env` made before Oct 13?** It has no Clerk lines, so step 7's `sed` does nothing. Add them first: `printf 'VITE_CLERK_PUBLISHABLE_KEY=\nCLERK_SECRET_KEY=\n' >> .env`
 - **`No module named ...`:** the venv isn't active. Repeat step 3's `source` line.

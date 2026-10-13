@@ -74,15 +74,16 @@ AI summaries are labeled: *"AI-generated summary. Verify against original record
 | Therapists, patients, sessions, diagnoses, notes, chats, audit logs | PostgreSQL |
 | Text chunks as vectors | Qdrant |
 | Original files | Object storage (RustFS) |
+| Accounts, passwords, sign-in sessions | Clerk (linked to our `therapists` table by `clerk_user_id`) |
 
 ## Security
 
 | Rule | Enforced in |
 |------|-------------|
-| Login required; expires after 60 min | `security.py` → `get_current_therapist()` |
+| Sign-in required (Clerk); every request's token is checked | `security.py` → `get_current_therapist()` |
 | Only assigned patients visible | `security.py` → `require_patient_access()` (every patient endpoint) |
 | AI search limited to selected patient | `vector_store.py` → `search_patient_chunks()` |
-| Passwords hashed | `security.py` → `hash_password()` |
+| Passwords handled by Clerk; we never store them | Clerk |
 | Every patient access logged | `audit.py` → `log_action()` |
 | No patient text in server logs | Log IDs and error types only |
 | Uploads checked (type + size) | `routers/documents.py` |
@@ -94,8 +95,7 @@ Try them at http://localhost:8000/docs.
 
 | Method | URL | Does |
 |--------|-----|------|
-| POST | `/auth/login` | Log in, get token |
-| GET | `/auth/me` | Current therapist |
+| GET | `/auth/me` | Current therapist (sign-in itself happens in Clerk) |
 | GET | `/patients` | My patients |
 | GET | `/patients/{id}` | Patient info |
 | GET | `/patients/{id}/sessions` | Session timeline |

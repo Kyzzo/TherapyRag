@@ -4,9 +4,10 @@ Fills the database with FICTIONAL demo data and ingests the demo transcripts.
 Run from the backend/ folder (with docker compose running):
     python -m scripts.seed_demo_data
 
-Creates:
-  demo@therarag.dev  / demo1234  -> can see Alex Rivera and Jordan Lee
-  other@therarag.dev / demo1234  -> can see Sam Patel only   (for testing patient isolation)
+Creates two therapists (they sign in through Clerk, see docs/SETUP.md):
+  demo@therarag.dev   -> can see Alex Rivera and Jordan Lee
+  other@therarag.dev  -> can see Sam Patel only   (for testing patient isolation)
+The first Clerk sign-in with each email links that Clerk account to its therapist row.
 
 The list of demo files is data/demo/documents.csv.
 To start over:  docker compose down -v  then  docker compose up -d  and run this again.
@@ -22,7 +23,6 @@ from app.models import Diagnosis, Document, Patient, Therapist, TherapistPatient
 from app.rag.demo_index import DEMO_FOLDER, load_demo_documents
 from app.rag.ingest import ingest_document
 from app.rag.vector_store import ensure_collection
-from app.security import hash_password
 
 
 def main() -> None:
@@ -36,8 +36,8 @@ def main() -> None:
         return
 
     # --- Therapists ---
-    demo = Therapist(name="Dr. Demo Therapist", email="demo@therarag.dev", password_hash=hash_password("demo1234"))
-    other = Therapist(name="Dr. Other Therapist", email="other@therarag.dev", password_hash=hash_password("demo1234"))
+    demo = Therapist(name="Dr. Demo Therapist", email="demo@therarag.dev")
+    other = Therapist(name="Dr. Other Therapist", email="other@therarag.dev")
     db.add_all([demo, other])
     db.flush()
 
@@ -97,7 +97,7 @@ def main() -> None:
         print(f"  {file_name}: {document.processing_status}")
 
     db.close()
-    print("Done! Log in with demo@therarag.dev / demo1234")
+    print("Done! Sign in as demo@therarag.dev (see docs/SETUP.md)")
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@
 | **PostgreSQL** | Database of tables (sheets), rows (records), and columns (fields) |
 | **SQLAlchemy** | Lets Python use database tables as classes |
 | **Foreign key** | Column pointing to another table's row (e.g. `sessions.patient_id`) |
-| **Migration** | Script that safely changes database structure (Alembic) |
+| **Reseed** | Wipe the database (`docker compose down -v`) and reload demo data, which we do after changing a table |
 | **Object storage / RustFS** | File storage; RustFS is a free local S3-compatible version |
 | **Docker / docker compose** | Runs software in identical containers / starts several at once |
 | **.env** | Settings and secrets file. Never commit it |
@@ -33,8 +33,8 @@
 | **Prompt injection** | Document text trying to trick the AI ("ignore your rules") |
 | **Ingestion** | Turning uploaded files into searchable chunks |
 | **Authentication / Authorization** | Proving who you are / checking what you may access |
-| **JWT** | Signed login token sent with every request |
-| **Hashing** | One-way scrambling of passwords |
+| **Clerk** | Hosted service that handles sign-up, sign-in, passwords, and sessions for us |
+| **JWT (session token)** | Signed sign-in token from Clerk, sent with every request; the backend checks it |
 | **Audit log** | Record of who accessed which patient and when |
 | **Seed data** | Fake data loaded for testing |
 | **Evaluation (eval)** | Fixed test questions with known answers to measure AI quality |

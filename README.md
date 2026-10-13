@@ -21,6 +21,8 @@ A private assistant that helps therapists understand a patient's history. A ther
 flowchart TB
     Uploads[Uploaded Records] --> Ingest[Ingestion Pipeline]
     Frontend[Therapist Frontend] --> API[Backend API]
+    Frontend --> Clerk[Clerk Sign-in]
+    API --> Clerk
     Ingest --> Storage[Object Storage]
     Ingest --> Qdrant[Qdrant Vector Database]
     Ingest --> Postgres[PostgreSQL]
@@ -33,7 +35,8 @@ flowchart TB
 | Part | What it is |
 |------|------------|
 | Frontend | Website therapists use (React) |
-| Backend API | Server that checks permissions and connects everything (FastAPI) |
+| Clerk | Sign-up, sign-in, passwords, sessions (hosted service) |
+| Backend API | Server that checks sign-in and permissions and connects everything (FastAPI) |
 | Ingestion Pipeline | Turns uploaded files into searchable chunks |
 | PostgreSQL | Regular database: therapists, patients, sessions, chats |
 | Qdrant | Search-by-meaning database for text chunks |
@@ -57,7 +60,7 @@ flowchart TB
 │   │   ├── database.py    Postgres connection                        [Backend]
 │   │   ├── models.py      Database tables                            [Backend]
 │   │   ├── schemas.py     API data shapes                            [Backend]
-│   │   ├── security.py    Login + patient access checks              [Backend + QA]
+│   │   ├── security.py    Clerk sign-in check + patient access checks [Backend + QA]
 │   │   ├── audit.py       Logs who viewed which patient              [Backend + QA]
 │   │   ├── storage.py     Saves/loads files                          [Backend]
 │   │   ├── routers/       API endpoints                              [Backend]
@@ -67,7 +70,7 @@ flowchart TB
 │   └── tests/          Automated tests                                [QA + all]
 └── frontend/src/
     ├── api.ts          All backend calls                              [Frontend]
-    ├── pages/          Login, Dashboard, Patient                      [Frontend]
+    ├── pages/          Sign-in, Sign-up, Dashboard, Patient           [Frontend]
     └── components/     Chat, Timeline, Documents, ...                 [Frontend]
 ```
 

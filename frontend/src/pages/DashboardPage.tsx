@@ -1,9 +1,9 @@
+import { UserButton } from "@clerk/react";
 import { useQuery } from "@tanstack/react-query";
-import { Link, useNavigate } from "react-router-dom";
-import { getPatients, logout } from "../api";
+import { Link } from "react-router-dom";
+import { getPatients } from "../api";
 
 export default function DashboardPage() {
-  const navigate = useNavigate();
   // useQuery fetches the data and gives us loading / error states for free.
   const patients = useQuery({ queryKey: ["patients"], queryFn: getPatients });
 
@@ -11,9 +11,7 @@ export default function DashboardPage() {
     <div className="mx-auto max-w-4xl p-8">
       <header className="mb-6 flex items-center justify-between">
         <h1 className="text-2xl font-bold">My Patients</h1>
-        <button className="text-sm text-slate-500 hover:underline" onClick={() => { logout(); navigate("/login"); }}>
-          Log out
-        </button>
+        <UserButton /> {/* Clerk's account menu: profile + sign out */}
       </header>
 
       {/* TODO (Frontend, Week 2): add a search box to filter patients by name */}
