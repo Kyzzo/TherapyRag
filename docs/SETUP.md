@@ -76,6 +76,7 @@ Sign-in uses **Clerk**. A team leader sets it up once (see "Clerk setup" below) 
 2. **Dashboard → API keys:** copy the Publishable key (`pk_test_...`) and Secret key (`sk_test_...`). Share them in team chat, never in git.
 3. **Dashboard → Users → Create user**, twice: `demo@therarag.dev` and `other@therarag.dev`, with the same password. Share the password in team chat.
 4. **Dashboard → Access mode → Invite-only**, then save. Now only people you invite or create can sign up. To add a teammate, invite them or create their user in the dashboard.
+5. **Dashboard → Configure → Protect → Rules → Device Trust → Manage**, turn **Enable** off, then save. Otherwise Clerk asks for an email code on each new browser, and the demo emails can't receive one.
 
 The first time each demo account signs in, the backend links it to the matching therapist from the seed script. Other new accounts start with no patients until they add or are given one.
 
