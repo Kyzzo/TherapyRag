@@ -1,10 +1,27 @@
 import json
 import webbrowser
 from http.server import BaseHTTPRequestHandler, HTTPServer
+
+# imports for AI and RAG Setup
+import os
+from pathlib import Path
+from dotenv import load_dotenv
+from openai import OpenAI
+import sys
+
+# Add the parent folder (TherapyRag root) to Python's path so it can find Phase1Talan
+sys.path.append(str(Path(__file__).resolve().parent.parent))
+from Phase1Talan.ask import ask
+
+# Load .env file and set up OpenAI
+load_dotenv()
+MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+client = OpenAI()
+
  
 LOG_FILE = "chat_log.txt"   # file where every chat message is saved
-HOST_NAME = "localhost"     # the name in the address bar
-PORT = 8080                 # the page will open at http://localhost:8080 (8000 is the backend's port)
+HOST_NAME = "localhost"     # the name in the address bar (needs a one-time setup, see below)
+PORT = 8000                 # I changed it to localhost so it will open http://localhost:8000 instead of http://patientchat:8000
 
  
 # PART 1: THE PAGE (HTML, CSS, JavaScript)
@@ -18,20 +35,86 @@ PAGE = """<!DOCTYPE html>
  
 <!-- CSS: controls how things look -->
 <style>
-  body { font-family: sans-serif; max-width: 600px; margin: 20px auto; }
+  body {
+    font-family: sans-serif;
+    max-width: 600px; 
+    margin: 20px auto;
+    padding: 0 20px;
+    background-color: #131314;
+    color: #e3e3e3;
+  }
  
   /* style for the chat display box */
-  #chat { height: 400px; overflow-y: auto; border: 1px solid #555;
-          padding: 10px; white-space: pre-wrap; font-size: 15px; }
- 
+  #chat {
+    height: 400px;
+    overflow-y: auto;
+    border: 1px solid #444746;
+    border-radius: 12px;
+    padding: 15px;
+    white-space: pre-wrap;
+    font-size: 15px;
+    background-color: #1e1f20;
+    color: #e3e3e3;
+
+    /* Custom scrollbar styling for modern browsers */
+    scrollbar-width: thin;
+    scrollbar-color: #555759 #1e1f20;
+  }
+
+  /* For Chrome, Edge, and Safari */
+  #chat::-webkit-scrollbar {
+    width: 8px;
+  }
+
+  #chat::-webkit-scrollbar-track {
+    background: #1e1f20;
+    border-radius: 0 12px 12px 0;
+  }
+
+  #chat::-webkit-scrollbar-thumb {
+    background-color: #555759;
+    border-radius: 4px;
+  }
+
+  #chat::-webkit-scrollbar-thumb:hover {
+    background-color: #727477;
+  }
+  
   /* style for the row holding the text box and Send button */
-  #row { display: flex; gap: 6px; margin-top: 10px; }
+  #row {
+    display: flex;
+    gap: 6px;
+    margin-top: 10px;
+  }
  
   /* style for the text box */
-  #msg { flex: 1; padding: 8px; font-size: 15px; }
+  #msg {
+    flex: 1;
+    padding: 12px 16px;
+    font-size: 15px;
+    background-color: #1e1f20;
+    color: #e3e3e3;
+    border: 1px solid #444746;
+    border-radius: 24px;
+    outline: none;
+  }
  
   /* style for the Send button */
-  button { padding: 8px 16px; font-size: 15px; }
+  button {
+    padding: 8px 20px;
+    font-size: 15px;
+    background-color: #8ab4f8;
+    color: #202124;
+    font-weight: bold;
+    border: none;
+    border-radius: 24px;
+    cursor: pointer;
+    transition: background-color 0.2s;
+  }
+
+  button:hover {
+    background-color: #aecbfa;
+}
 </style>
 </head>
 <body>
@@ -89,8 +172,8 @@ PAGE = """<!DOCTYPE html>
 # Decides what the app says back after each message.
 
 def generate_response(text):
-    # Placeholder reply. Swap this out for your own logic later.
-    return "Saved: " + text
+    # Call the RAG ask() function imported from ask.py
+    return ask(text)
  
  
 
@@ -149,7 +232,7 @@ class Handler(BaseHTTPRequestHandler):
  
 
 # PART 5: START THE APP
-# Runs when you type: python Phase1Frontend/app.py
+# Runs when you type: python3 chat_app_web.py
 
 if __name__ == "__main__":
     print(f"Open http://{HOST_NAME}:{PORT} in your browser (Ctrl+C to stop)")
