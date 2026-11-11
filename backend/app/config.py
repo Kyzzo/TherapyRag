@@ -20,7 +20,9 @@ JWT_SECRET = os.getenv("JWT_SECRET", "change-me")
 JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "60"))
 
 # The OpenAI SDK reads OPENAI_API_KEY from the environment by itself.
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")  # summaries and anything else
+# Q&A uses a stronger model: in live checks gpt-4o-mini missed conflicts between records.
+OPENAI_ANSWER_MODEL = os.getenv("OPENAI_ANSWER_MODEL", "gpt-4o")
 
 # Small, free embedding model that runs on your laptop. Produces vectors of length 384.
 EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
