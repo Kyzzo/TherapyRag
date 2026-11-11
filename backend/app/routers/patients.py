@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 from app.audit import log_action
 from app.database import get_db
 from app.models import Diagnosis, Patient, Therapist, TherapistPatientAccess, TherapySession
-from app.schemas import DiagnosisOut, PatientOut, SessionOut
+from app.schemas import DiagnosisOut, PatientOut, PatientIn, SessionOut
 from app.security import get_current_therapist, require_patient_access
 
 router = APIRouter(tags=["Patients"])
@@ -26,6 +26,47 @@ def list_my_patients(db: Session = Depends(get_db), therapist: Therapist = Depen
         .order_by(Patient.name)
     ).all()
 
+@router.post("/patients", response_model=PatientOut, status_code=201)
+def create_patient(
+    patient_data: PatientIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    therapist: Therapist = Depends(get_current_therapist),
+):
+    # create patient record
+    patient = Patient(
+        name=patient_data.name.strip(),
+        date_of_birth=patient_data.date_of_birth,
+        status=patient_data.status.strip(),
+    )
+    db.add(patient)
+    db.flush() # assigns patient id before committing
+
+    # give therapist access to new patient (logged in therapist)
+    access = TherapistPatientAccess(
+        therapist_id=therapist.therapist_id,
+        patient_id=patient.patient_id,
+        access_level="full",
+    )
+    db.add(access)
+
+    # save both records
+    try:
+        db.commit()
+        db.refresh(patient)
+    except Exception:
+        db.rollback()
+        raise
+
+    log_action(
+        db,
+        therapist.therapist_id,
+        patient.patient_id,
+        "create_patient",
+        request,
+    )
+
+    return patient
 
 @router.get("/patients/{patient_id}", response_model=PatientOut)
 def get_patient(

@@ -31,6 +31,10 @@ class PatientOut(FromDatabase):
     date_of_birth: date | None
     status: str
 
+class PatientIn(BaseModel):
+    name: str = Field(min_length=1, max_length=200)
+    date_of_birth: date | None = None
+    status: str = Field(min_length=1, max_length=50)
 
 class SessionOut(FromDatabase):
     session_id: int
