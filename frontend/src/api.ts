@@ -46,12 +46,33 @@ export type Source = {
   relevance_score: number;
   preview: string;
 };
+export type AnswerStatus = "answered" | "partial" | "insufficient_evidence" | "out_of_scope";
+// One citation: the source number ([1], [2]...) and the exact words it was taken from (checked by the backend).
+export type Evidence = { source: number; quote: string };
+export type Claim = { text: string; sources: number[]; evidence: Evidence[] };
 export type ChatResponse = {
   conversation_id: number;
-  answer: string;
+  status: AnswerStatus;
+  answer: string; // ready-to-show text with [n] citations
+  claims: Claim[];
+  missing_info: string | null;
+  suggested_followups: string[];
   sources: Source[];
+  prompt_version: string | null;
 };
-export type Overview = { summary: string; label: string; sources: Source[] };
+// One section of an overview or session summary. Empty claims = no evidence in the records.
+export type SummarySection = { key: string; title: string; claims: Claim[] };
+// Used for both the patient overview and a single session's summary.
+export type Overview = {
+  summary: string; // plain-text version of all sections
+  label: string;
+  sections: SummarySection[];
+  sources: Source[];
+  generated_at: string | null;
+  prompt_version: string | null;
+  model: string | null;
+};
+export type SessionSummary = { session_id: number; summary: Overview };
 export type Note = {
   note_id: number;
   note_text: string;
@@ -87,6 +108,20 @@ async function request(
 
 const getJson = async <T>(path: string): Promise<T> =>
   (await request(path)).json();
+
+// Like getJson, but "not found" (404) gives null instead of an error. For things that may not exist yet.
+const getJsonOrNull = async <T>(path: string): Promise<T | null> => {
+  const token = await getToken();
+  const response = await fetch(API_URL + path, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+  });
+  if (response.status === 404) return null;
+  if (!response.ok) {
+    const body = await response.json().catch(() => ({}));
+    throw new Error(body.detail ?? `Request failed (${response.status})`);
+  }
+  return response.json();
+};
 
 const postJson = async <T>(path: string, data: unknown): Promise<T> =>
   (
@@ -126,8 +161,16 @@ export const askQuestion = (
     conversation_id: conversationId,
   });
 
+// POST makes a NEW overview/summary (an AI call); GET returns the last saved one (404 if there isn't one).
 export const generateOverview = (id: number) =>
   postJson<Overview>(`/patients/${id}/overview`, {});
+export const getSavedOverview = (id: number) =>
+  getJsonOrNull<Overview>(`/patients/${id}/overview`);
+
+export const generateSessionSummary = (patientId: number, sessionId: number) =>
+  postJson<Overview>(`/patients/${patientId}/sessions/${sessionId}/summary`, {});
+export const getSessionSummaries = (patientId: number) =>
+  getJson<SessionSummary[]>(`/patients/${patientId}/session-summaries`);
 
 export async function uploadDocument(
   id: number,

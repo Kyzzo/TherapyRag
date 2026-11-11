@@ -150,3 +150,30 @@ class AuditLog(Base):
     action: Mapped[str] = mapped_column(String(100))  # e.g. "view_patient", "ask_question"
     timestamp: Mapped[datetime] = mapped_column(server_default=func.now())
     ip_address: Mapped[str | None] = mapped_column(String(50))
+
+
+class AIOutput(Base):
+    """
+    Every AI-generated answer and summary, with the prompt version and model that produced it.
+
+    A new table (instead of new columns on sessions / chat_messages) because the app creates tables
+    with create_all, which adds missing tables but never changes existing ones: no migration needed.
+    Owner: LLM (Talan). Summaries are kept as history; the newest row of a kind is the current one.
+    """
+
+    __tablename__ = "ai_outputs"
+
+    output_id: Mapped[int] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(30))  # "answer", "overview" or "session_summary"
+    patient_id: Mapped[int] = mapped_column(ForeignKey("patients.patient_id"), index=True)
+    session_id: Mapped[int | None] = mapped_column(ForeignKey("sessions.session_id"))  # session summaries
+    message_id: Mapped[int | None] = mapped_column(ForeignKey("chat_messages.message_id"))  # answers
+    therapist_id: Mapped[int] = mapped_column(ForeignKey("therapists.therapist_id"))  # who generated it
+    status: Mapped[str | None] = mapped_column(String(30))  # answers only, e.g. "answered"
+    text: Mapped[str] = mapped_column(Text)  # what the therapist saw, with [n] citations
+    content: Mapped[str] = mapped_column(Text)  # full structured result as JSON (claims, quotes, sections)
+    sources: Mapped[str] = mapped_column(Text)  # JSON list of the numbered sources [1], [2], ... as shown
+    prompt_version: Mapped[str] = mapped_column(String(50))  # e.g. "qa-1a2b3c4d" (see app/llm/prompts.py)
+    model: Mapped[str | None] = mapped_column(String(50))  # None = no AI call was made
+    removed_claims: Mapped[int] = mapped_column(default=0)
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())

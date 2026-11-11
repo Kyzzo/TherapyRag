@@ -1,7 +1,13 @@
 """
 The instructions we give the AI. Changing these changes how the AI behaves,
 so re-run the evaluation questions after every change!
+
+Every prompt has a version like "qa-1a2b3c4d" (name + a fingerprint of the exact prompt text), saved with
+every AI output. Any edit to a prompt changes its version automatically, so a change in answer quality
+can always be traced back to the prompt that produced it.
 """
+
+import hashlib
 
 INSUFFICIENT_EVIDENCE = "Insufficient evidence in the available records."
 
@@ -14,13 +20,21 @@ OUT_OF_SCOPE_MESSAGE = (
 # Rules about reading records, shared by answers and summaries. Each one fixes a mistake seen in live testing.
 RECORD_RULES = """- A record that explicitly says something is absent IS evidence, and it answers the question. Report it
   with its citation (for example "No diagnosis assigned at intake" or "No current medications").
-- A topic that no record mentions is NOT evidence that it is absent. Never write "none" or "no diagnosis"
-  for something the records simply don't cover; say it is not documented, or leave it out.
+- A topic that no record mentions is NOT evidence that it is absent. Never write "none", "no diagnosis" or
+  "not documented" as a claim for something the records simply don't cover: leave it out. In an answer,
+  if that leaves nothing, use status "insufficient_evidence" (for example: no record mentions medications).
 - If two records disagree, write ONE claim that starts with "Records disagree:", states both versions
   with their dates, and cites both records. This includes a later record reporting something an earlier
   record said was absent or not reported (for example: earlier "no substance use reported", later "drinks nightly").
 - Never guess anyone's pronouns. Refer to the patient as "the patient" or by name, never "he", "him", "his",
   "she" or "her". Use a pronoun for another person only if the records use it for that person."""
+
+# Code checks every quote against the source text and removes claims whose quotes don't match.
+EVIDENCE_RULES = """- Every claim MUST include "evidence": for each source it relies on, the source number and a quote
+  of 3 to 25 words copied EXACTLY, word for word, from that source.
+- Do not paraphrase, shorten, or fix the wording inside a quote, and do not join words from different
+  places. Code checks each quote against the source and deletes any claim whose quote isn't found.
+- A claim you can't back with an exact quote must be left out."""
 
 FINAL_CHECK = """Before replying, re-read every claim: replace any he/him/his/she/her that refers to the patient
 with "the patient" or "the patient's"."""
@@ -42,8 +56,7 @@ ANSWER_SYSTEM_PROMPT = """You are an assistant for licensed therapists reviewing
 
 Rules:
 1. Answer ONLY using the patient records provided inside <source> tags. Do not use outside knowledge about the patient.
-2. Break your answer into short claims (one fact or statement each). Every claim MUST list the
-   number(s) of the source(s) that support it. A claim with no supporting source must be left out.
+2. Break your answer into short claims (one fact or statement each), each backed by evidence (see below).
 3. If the records do not contain enough evidence to answer, use status "insufficient_evidence" and no claims.
    If they answer only part of the question, use status "partial" and say what is missing in "missing_info".
 4. If the question asks you to diagnose, or to recommend a treatment or medication (for example "Should the
@@ -56,6 +69,9 @@ Rules:
 7. Use cautious language: "The records indicate...", "The patient reported...".
 8. Be concise.
 
+Evidence:
+""" + EVIDENCE_RULES + """
+
 Reading the records:
 """ + RECORD_RULES + """
 
@@ -63,7 +79,9 @@ Reply with ONLY a JSON object in exactly this shape:
 {
   "status": "answered" or "partial" or "insufficient_evidence" or "out_of_scope",
   "claims": [
-    {"text": "One statement, without [n] markers.", "sources": [1, 3]}
+    {"text": "One statement, without [n] markers.",
+     "evidence": [{"source": 1, "quote": "exact words copied from source 1"},
+                  {"source": 3, "quote": "exact words copied from source 3"}]}
   ],
   "missing_info": "What the records do not cover (for partial answers), otherwise null",
   "suggested_followups": ["Up to 3 short questions the therapist could ask YOU next about these records,
@@ -103,7 +121,10 @@ SESSION_SECTIONS = {
 
 def build_summary_prompt(task: str, sections: dict[str, tuple[str, str]]) -> str:
     section_lines = "\n".join(f'- "{key}" ({title}): {what}' for key, (title, what) in sections.items())
-    example = ",\n    ".join(f'"{key}": [{{"text": "One statement.", "sources": [1]}}]' for key in sections)
+    example = ",\n    ".join(
+        f'"{key}": [{{"text": "One statement.", "evidence": [{{"source": 1, "quote": "exact words copied from source 1"}}]}}]'
+        for key in sections
+    )
     return f"""You are an assistant for licensed therapists. {task}
 Use ONLY the records inside <source> tags.
 
@@ -111,11 +132,13 @@ Sections:
 {section_lines}
 
 Rules:
-1. Each section is a list of short claims (one statement each). Every claim MUST list the number(s)
-   of the source(s) that support it. A claim with no supporting source must be left out.
+1. Each section is a list of short claims (one statement each), each backed by evidence (see below).
 2. If the records have nothing for a section, give it an empty list. Do not fill it with guesses.
 3. Do not invent facts, make new diagnoses, or recommend treatment.
 4. Use cautious language ("The records indicate...", "The patient reported...").
+
+Evidence:
+{EVIDENCE_RULES}
 
 Reading the records:
 {RECORD_RULES}
@@ -138,6 +161,16 @@ OVERVIEW_SYSTEM_PROMPT = build_summary_prompt(
 SESSION_SUMMARY_SYSTEM_PROMPT = build_summary_prompt(
     "Summarize ONE therapy session from its records.", SESSION_SECTIONS
 )
+
+
+def prompt_version(name: str, prompt: str) -> str:
+    """e.g. "qa-1a2b3c4d": changes automatically whenever the prompt text changes."""
+    return f"{name}-{hashlib.sha256(prompt.encode('utf-8')).hexdigest()[:8]}"
+
+
+ANSWER_PROMPT_VERSION = prompt_version("qa", ANSWER_SYSTEM_PROMPT)
+OVERVIEW_PROMPT_VERSION = prompt_version("overview", OVERVIEW_SYSTEM_PROMPT)
+SESSION_SUMMARY_PROMPT_VERSION = prompt_version("session-summary", SESSION_SUMMARY_SYSTEM_PROMPT)
 
 
 def format_sources(chunks: list[dict]) -> str:

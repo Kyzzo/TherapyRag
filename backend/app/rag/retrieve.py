@@ -2,6 +2,7 @@
 
 from datetime import date
 
+from app import config
 from app.rag.embeddings import embed_query
 from app.rag.vector_store import list_patient_chunks, search_patient_chunks
 
@@ -14,8 +15,12 @@ def find_relevant_chunks(
     date_from: date | None = None,
     date_to: date | None = None,
     last_sessions: int | None = None,
+    min_score: float | None = None,
 ) -> list[dict]:
     """
+    Chunks scoring below min_score (default config.RELEVANCE_FLOOR) are dropped, so fewer than
+    `limit` chunks can come back, or none at all (then the AI isn't called: insufficient evidence).
+
     Each returned chunk is a dict like:
       {"chunk_id", "score", "text", "patient_id", "document_id", "session_id",
        "file_name", "date", "date_number", "document_type", "page_number", "chunk_index"}
@@ -33,7 +38,10 @@ def find_relevant_chunks(
         if session_start and (date_from is None or session_start > date_from):
             date_from = session_start
 
-    return search_patient_chunks(embed_query(question), patient_id, limit, date_from=date_from, date_to=date_to)
+    floor = config.RELEVANCE_FLOOR if min_score is None else min_score
+    return search_patient_chunks(
+        embed_query(question), patient_id, limit, date_from=date_from, date_to=date_to, min_score=floor
+    )
 
 
 def is_session_record(chunk: dict) -> bool:

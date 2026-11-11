@@ -91,13 +91,15 @@ def search_patient_chunks(
     *,
     date_from: date | None = None,
     date_to: date | None = None,
+    min_score: float | None = None,
 ) -> list[dict]:
-    """Finds the chunks closest in meaning to the question, for ONE patient only."""
+    """Finds the chunks closest in meaning to the question, for ONE patient only (optionally above min_score)."""
     results = client.query_points(
         collection_name=config.QDRANT_COLLECTION,
         query=query_vector,
         query_filter=patient_filter(patient_id, date_from=date_from, date_to=date_to),
         limit=limit,
+        score_threshold=min_score,
         with_payload=True,
     )
     return [{"chunk_id": str(point.id), "score": point.score, **point.payload} for point in results.points]
