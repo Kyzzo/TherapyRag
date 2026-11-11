@@ -25,6 +25,13 @@ OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")  # summaries and anythin
 # Q&A uses a stronger model: in live checks gpt-4o-mini missed conflicts between records.
 OPENAI_ANSWER_MODEL = os.getenv("OPENAI_ANSWER_MODEL", "gpt-4o")
 
+# Chunks scoring below this (cosine similarity) are never sent to the AI.
+# Tuned 2026-11-10 on the demo data: the CORRECT record scored as low as 0.127, while unanswerable
+# questions' best matches scored 0.25-0.34. The ranges overlap, so the floor can't tell answerable
+# from unanswerable (the AI's insufficient-evidence check still does that); it only drops the clearly
+# unrelated tail (e.g. 0.045). Re-measure if the embedding model or chunk size changes.
+RELEVANCE_FLOOR = float(os.getenv("RELEVANCE_FLOOR", "0.10"))
+
 # Small, free embedding model that runs on your laptop. Produces vectors of length 384.
 EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
 EMBEDDING_SIZE = 384

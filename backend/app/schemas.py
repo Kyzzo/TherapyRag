@@ -99,9 +99,15 @@ class SourceOut(BaseModel):
     preview: str  # first part of the chunk text
 
 
+class EvidenceOut(BaseModel):
+    source: int  # matches SourceOut.number
+    quote: str  # exact words from that source, checked by code (good for "show me where it says this")
+
+
 class ClaimOut(BaseModel):
     text: str
     sources: list[int]  # source numbers, matching SourceOut.number
+    evidence: list[EvidenceOut] = []
 
 
 class ChatOut(BaseModel):
@@ -112,6 +118,7 @@ class ChatOut(BaseModel):
     missing_info: str | None = None
     suggested_followups: list[str] = []
     sources: list[SourceOut]
+    prompt_version: str | None = None  # which prompt produced this (see app/llm/prompts.py)
 
 
 class ConversationOut(FromDatabase):
@@ -140,3 +147,14 @@ class OverviewOut(BaseModel):
     label: str
     sections: list[SectionOut] = []
     sources: list[SourceOut]
+    # Where it came from: saved summaries are returned as-is until someone regenerates them.
+    generated_at: datetime | None = None
+    prompt_version: str | None = None
+    model: str | None = None
+
+
+class SessionSummaryOut(BaseModel):
+    """The latest saved AI summary of one session (for the timeline)."""
+
+    session_id: int
+    summary: OverviewOut

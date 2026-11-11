@@ -8,6 +8,7 @@ from app.llm import citations
 from app.llm.citations import AIFormatError
 from app.llm.prompts import (
     INSUFFICIENT_EVIDENCE,
+    OVERVIEW_PROMPT_VERSION,
     OVERVIEW_SECTIONS,
     OVERVIEW_SYSTEM_PROMPT,
     SESSION_SECTIONS,
@@ -16,9 +17,11 @@ from app.llm.prompts import (
 from app.llm.summary import generate_patient_overview, generate_session_summary
 
 CHUNKS = [
-    {"document_type": "diagnosis_record", "date": "2026-08-30", "file_name": "dx.txt", "text": "GAD diagnosed."},
-    {"document_type": "session_transcript", "date": "2026-09-05", "file_name": "s1.txt", "text": "Work stress."},
+    {"document_type": "diagnosis_record", "date": "2026-08-30", "file_name": "dx.txt", "text": "Generalized Anxiety Disorder diagnosed today."},
+    {"document_type": "session_transcript", "date": "2026-09-05", "file_name": "s1.txt", "text": "Patient reports increased work stress this week."},
 ]
+E1 = {"source": 1, "quote": "Generalized Anxiety Disorder diagnosed"}
+E2 = {"source": 2, "quote": "increased work stress this week"}
 
 
 def fake_ai(monkeypatch, *replies: dict | str) -> list[str]:
@@ -36,9 +39,9 @@ def fake_ai(monkeypatch, *replies: dict | str) -> list[str]:
 def test_overview_has_every_section_in_a_fixed_order(monkeypatch):
     # The AI sends sections out of order, skips some, and invents one.
     fake_ai(monkeypatch, {"sections": {
-        "diagnoses": [{"text": "GAD on record.", "sources": [1]}],
-        "background": [{"text": "Works in software.", "sources": [2]}],
-        "made_up_section": [{"text": "Should not appear.", "sources": [1]}],
+        "diagnoses": [{"text": "GAD on record.", "evidence": [E1]}],
+        "background": [{"text": "Works in software.", "evidence": [E2]}],
+        "made_up_section": [{"text": "Should not appear.", "evidence": [E1]}],
     }})
     summary = generate_patient_overview(CHUNKS)
     assert [s.key for s in summary.sections] == list(OVERVIEW_SECTIONS)
@@ -49,8 +52,8 @@ def test_overview_has_every_section_in_a_fixed_order(monkeypatch):
 
 def test_summary_claims_go_through_the_attribution_check(monkeypatch):
     fake_ai(monkeypatch, {"sections": {
-        "background": [{"text": "Real.", "sources": [1]}, {"text": "Invented.", "sources": [9]}],
-        "open_questions": [{"text": "No source at all.", "sources": []}],
+        "background": [{"text": "Real.", "evidence": [E1]}, {"text": "Invented.", "evidence": [{"source": 1, "quote": "no diagnosis was assigned"}]}],
+        "open_questions": [{"text": "No source at all.", "evidence": []}],
     }})
     summary = generate_patient_overview(CHUNKS)
     assert [c.text for c in summary.sections[0].claims] == ["Real."]
@@ -59,7 +62,7 @@ def test_summary_claims_go_through_the_attribution_check(monkeypatch):
 
 
 def test_empty_sections_say_insufficient_evidence_in_text(monkeypatch):
-    fake_ai(monkeypatch, {"sections": {"topics": [{"text": "Discussed work stress.", "sources": [2]}]}})
+    fake_ai(monkeypatch, {"sections": {"topics": [{"text": "Discussed work stress.", "evidence": [E2]}]}})
     summary = generate_session_summary(CHUNKS)
     assert [s.key for s in summary.sections] == list(SESSION_SECTIONS)
     assert summary.text == (
@@ -90,7 +93,35 @@ def test_summary_prompts_do_not_invite_mentioning_injected_instructions():
         assert "You may add one claim saying the record contains unusual instructions" not in prompt
 
 
+def test_error_description_never_contains_the_replys_text(monkeypatch):
+    """Seen live: the AI used claim sentences as JSON keys. Error messages can be logged, so no patient text."""
+    bad = json.dumps({"sections": {"The patient reported nightly wine use.": "oops"}})
+    calls = fake_ai(monkeypatch, bad, bad)
+    with pytest.raises(AIFormatError) as error:
+        generate_session_summary(CHUNKS)
+    assert "wine" not in str(error.value)
+    assert "wine" not in calls[1].split("Your previous reply was rejected:")[1]
+    assert "sections.<key>" in str(error.value)
+
+
 def test_bad_summary_reply_is_retried_then_raises(monkeypatch):
     fake_ai(monkeypatch, '{"sections": "not a dict"}', "not json")
     with pytest.raises(AIFormatError):
         generate_session_summary(CHUNKS)
+
+
+def test_summary_records_prompt_version_and_model(monkeypatch):
+    fake_ai(monkeypatch, {"sections": {}})
+    summary = generate_patient_overview(CHUNKS)
+    assert summary.prompt_version == OVERVIEW_PROMPT_VERSION
+    assert summary.model
+
+
+def test_summary_survives_a_save_and_load_round_trip(monkeypatch):
+    """The router saves summaries as JSON and loads them back later."""
+    from app.llm.summary import Summary
+    fake_ai(monkeypatch, {"sections": {"background": [{"text": "Real.", "evidence": [E1]}]}})
+    summary = generate_patient_overview(CHUNKS)
+    loaded = Summary.model_validate_json(summary.model_dump_json())
+    assert loaded.text == summary.text
+    assert loaded.sections[0].claims[0].evidence[0].quote == E1["quote"]
