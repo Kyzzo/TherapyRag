@@ -43,7 +43,10 @@ if __name__ == "__main__":
 
     while question := input("\nQuestion: ").strip():
         chunks = find_relevant_chunks(question, patient_id)  # ONLY this patient's records
-        print("\nAnswer:", answer_question(question, chunks))
+        answer = answer_question(question, chunks)
+        print(f"\nAnswer ({answer.status}):\n{answer.text}")
+        if answer.removed_claims:
+            print(f"(removed {answer.removed_claims} claim(s) that didn't cite a valid source)")
         print("\nSources:")
         for number, chunk in enumerate(chunks, start=1):
             print(f"  [{number}] {chunk['file_name']} ({chunk['date']}), relevance {chunk['score']:.2f}")
