@@ -75,7 +75,8 @@ export default function PatientPage() {
 
         {/* Right column: ask the AI */}
         <div className="lg:sticky lg:top-6 lg:self-start">
-        <ChatPanel patientId={patientId} />
+          <ChatPanel patientId={patientId} />
+        </div>
       </div>
     </div>
   );
