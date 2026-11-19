@@ -5,6 +5,7 @@ No network needed: we make our own signing key and pretend it is Clerk's.
 
 import base64
 import time
+from datetime import datetime
 from types import SimpleNamespace
 
 import jwt
@@ -16,7 +17,7 @@ from sqlalchemy.orm import Session
 
 from app import config, security
 from app.database import Base
-from app.models import Therapist
+from app.models import Invitation, Therapist
 
 FAKE_CLERK_KEY = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
@@ -79,11 +80,43 @@ def test_first_sign_in_links_seeded_therapist_by_email(db):
     assert therapist.clerk_user_id == "user_abc"
 
 
-def test_new_account_gets_a_therapist_with_no_patients(db):
+def test_uninvited_new_account_is_refused(db):
+    """Sign-up is invitation-only: a verified email alone isn't enough."""
     profile = {"name": "New Person", "email": "new@example.com", "email_verified": True}
+    with pytest.raises(HTTPException) as error:
+        security.find_or_create_therapist(db, "user_new", profile)
+    assert error.value.status_code == 403
+    assert db.query(Therapist).count() == 0
+
+
+def make_inviter(db) -> Therapist:
+    admin = Therapist(name="Admin", email="admin@example.com", role="admin")
+    db.add(admin)
+    db.commit()
+    return admin
+
+
+def test_invited_account_gets_a_therapist_with_the_invited_role(db):
+    admin = make_inviter(db)
+    db.add(Invitation(email="new@example.com", role="admin", invited_by=admin.therapist_id))
+    db.commit()
+    profile = {"name": "New Person", "email": "New@Example.com", "email_verified": True}  # case doesn't matter
     therapist = security.find_or_create_therapist(db, "user_new", profile)
     assert therapist.email == "new@example.com"
-    assert db.query(Therapist).count() == 1
+    assert therapist.role == "admin"
+    invitation = db.query(Invitation).one()
+    assert invitation.accepted_at is not None  # used up: can't be used again
+
+
+def test_revoked_or_used_invitation_does_not_work(db):
+    admin = make_inviter(db)
+    db.add(Invitation(email="revoked@example.com", invited_by=admin.therapist_id, revoked_at=datetime.now()))
+    db.add(Invitation(email="used@example.com", invited_by=admin.therapist_id, accepted_at=datetime.now()))
+    db.commit()
+    for email in ("revoked@example.com", "used@example.com"):
+        with pytest.raises(HTTPException) as error:
+            security.find_or_create_therapist(db, f"user_{email}", {"name": "X", "email": email, "email_verified": True})
+        assert error.value.status_code == 403
 
 
 def test_unverified_email_cannot_sign_in(db):

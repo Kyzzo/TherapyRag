@@ -15,6 +15,7 @@ from typing import TypeVar
 from pydantic import BaseModel, Field, ValidationError
 
 from app.llm.client import ask_llm_json
+from app.llm.settings import LLMSettings
 
 # Finds citation markers like "[2]" that the AI sometimes leaves inside claim text.
 _CITATION_MARKER = re.compile(r"\s*\[(\d+)\]")
@@ -88,19 +89,38 @@ def keep_cited_claims(claims: list[Claim], chunks: list[dict]) -> tuple[list[Cla
 
 
 def ask_for_json(
-    system_prompt: str, user_message: str, shape: type[Reply], attempts: int = 2, model: str | None = None
+    system_prompt: str,
+    user_message: str,
+    shape: type[Reply],
+    attempts: int = 2,
+    *,
+    llm: LLMSettings | None = None,
+    purpose: str = "answer",
 ) -> Reply:
     message = user_message
     problem = ""
     for _ in range(attempts):
-        raw = ask_llm_json(system_prompt, message, model=model)
+        raw = ask_llm_json(system_prompt, message, llm=llm, purpose=purpose)
         try:
-            return shape.model_validate_json(raw)  # fails on bad JSON AND on missing/wrong fields
+            return shape.model_validate_json(extract_json(raw))  # fails on bad JSON AND on missing/wrong fields
         except ValidationError as error:
             # Retry with the problem spelled out. Resending the same request tends to get the same mistake.
             problem = _describe(error)
             message = f"{user_message}\n\nYour previous reply was rejected: {problem}\nReply again with JSON in exactly the required shape."
     raise AIFormatError(f"The AI did not return valid JSON after {attempts} attempts. Last problem: {problem}")
+
+
+def extract_json(raw: str) -> str:
+    """
+    The JSON object inside a reply. Models without JSON mode (many local ones) often wrap it in
+    ```json fences or add a sentence before it; this keeps just the {...} part.
+    """
+    text = raw.strip()
+    fenced = re.search(r"```(?:json)?\s*(\{.*\})\s*```", text, re.DOTALL)
+    if fenced:
+        return fenced.group(1)
+    start, end = text.find("{"), text.rfind("}")
+    return text[start : end + 1] if start != -1 and end > start else text
 
 
 def _describe(error: ValidationError) -> str:

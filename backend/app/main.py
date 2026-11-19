@@ -13,7 +13,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from app import config, storage
 from app.database import Base, engine
 from app.rag.vector_store import ensure_collection
-from app.routers import auth, chat, documents, notes, patients
+from app.routers import admin, auth, chat, documents, notes, patients
 
 
 @asynccontextmanager
@@ -41,6 +41,7 @@ app.include_router(patients.router)
 app.include_router(documents.router)
 app.include_router(chat.router)
 app.include_router(notes.router)
+app.include_router(admin.router)
 
 
 @app.get("/health")

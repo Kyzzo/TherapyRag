@@ -80,6 +80,41 @@ export type Note = {
   updated_at: string;
 };
 
+// ---------- Admin (only admins can call these; see backend/app/routers/admin.py) ----------
+export type Me = { therapist_id: number; name: string; email: string; role: "therapist" | "admin" };
+export type Invitation = {
+  invitation_id: number;
+  email: string;
+  role: string;
+  created_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
+};
+export type TherapistAdmin = { therapist_id: number; name: string; email: string; role: string; signed_in: boolean };
+export type AIProvider = "openai" | "openai_compatible";
+export type AISettings = {
+  source: "saved" | "env"; // "env" = nothing saved yet, these are the .env defaults
+  provider: AIProvider;
+  base_url: string | null;
+  answer_model: string;
+  summary_model: string;
+  judge_model: string;
+  judge_live: boolean;
+  api_key_hint: string | null; // e.g. "…abcd" or "from .env"; the key itself is never sent to the browser
+  updated_at: string | null;
+};
+export type AISettingsInput = {
+  provider: AIProvider;
+  base_url: string | null;
+  answer_model: string;
+  summary_model: string;
+  judge_model: string | null;
+  api_key: string | null; // empty = keep the saved key
+  clear_api_key: boolean;
+  judge_live: boolean;
+};
+export type AITestResult = { ok: boolean; model: string; message: string };
+
 // ---------- Sign-in token (from Clerk) ----------
 // Clerk gives a fresh, short-lived token for each request. App.tsx sets this once someone is signed in.
 
@@ -129,6 +164,15 @@ const postJson = async <T>(path: string, data: unknown): Promise<T> =>
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(data),
+    })
+  ).json();
+
+const sendJson = async <T>(method: "PUT" | "DELETE", path: string, data?: unknown): Promise<T> =>
+  (
+    await request(path, {
+      method,
+      headers: data === undefined ? undefined : { "Content-Type": "application/json" },
+      body: data === undefined ? undefined : JSON.stringify(data),
     })
   ).json();
 
@@ -190,3 +234,16 @@ export async function openDocument(documentId: number) {
   const blob = await (await request(`/documents/${documentId}/file`)).blob();
   window.open(URL.createObjectURL(blob), "_blank");
 }
+
+// ---------- Who am I + admin ----------
+export const getMe = () => getJson<Me>("/auth/me");
+
+export const getInvitations = () => getJson<Invitation[]>("/admin/invitations");
+export const createInvitation = (email: string, role: string) =>
+  postJson<Invitation>("/admin/invitations", { email, role });
+export const revokeInvitation = (id: number) => sendJson<Invitation>("DELETE", `/admin/invitations/${id}`);
+export const getAdminTherapists = () => getJson<TherapistAdmin[]>("/admin/therapists");
+
+export const getAISettings = () => getJson<AISettings>("/admin/ai-settings");
+export const saveAISettings = (settings: AISettingsInput) => sendJson<AISettings>("PUT", "/admin/ai-settings", settings);
+export const testAISettings = (settings: AISettingsInput) => postJson<AITestResult>("/admin/ai-settings/test", settings);

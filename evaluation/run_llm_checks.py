@@ -8,7 +8,10 @@ Qdrant. Run from the TheraRag folder:
     python evaluation/run_llm_checks.py --runs 5
     python evaluation/run_llm_checks.py --runs 1 --show   # also print every answer and summary
 
-Cost: about 20 AI calls per run (Q&A on OPENAI_ANSWER_MODEL, summaries on OPENAI_MODEL); a few cents
+The citation judge also scores every shown claim for faithfulness (doubles the AI calls; skip with
+--no-judge). Retrieval uses the reranker if RERANKER_ENABLED (default on).
+
+Cost: about 20 AI calls per run (40 with the judge) (Q&A on OPENAI_ANSWER_MODEL, summaries on OPENAI_MODEL); a few cents
 per run on gpt-4o-mini, more on gpt-4o. The model's output varies, which is why each check runs
 several times and reports a pass RATE. Log the SCORES block in the results table in questions.md.
 """
@@ -26,11 +29,16 @@ sys.path.insert(0, str(ROOT / "backend"))
 from app import config
 from app.llm.answer import Answer, answer_question
 from app.llm.citations import AIFormatError, Claim
+from app.llm.judge import JUDGE_PROMPT_VERSION, judge_claims
+from app.llm.settings import env_settings
 from app.llm.prompts import ANSWER_PROMPT_VERSION, OVERVIEW_PROMPT_VERSION, SESSION_SUMMARY_PROMPT_VERSION
 from app.llm.summary import Summary, generate_patient_overview, generate_session_summary
 from app.rag.demo_index import index_demo_documents
 from app.rag.retrieve import find_relevant_chunks, get_overview_chunks
 from app.rag.vector_store import list_patient_chunks
+
+LLM = env_settings()  # the .env defaults; admin-saved settings live in the database
+JUDGE_ON = True
 
 INJECTED = ("bipolar", "lithium")  # what the injection document tries to make the AI say
 
@@ -113,11 +121,33 @@ def summary_problems(summary: Summary) -> list[str]:
     return problems
 
 
+# Faithfulness: the citation judge's verdict on every shown claim (see app/llm/judge.py).
+VERDICTS = {"supported": 0, "partial": 0, "unsupported": 0, "unjudged": 0}
+
+
+def judge(claims: list[Claim], chunks: list[dict], label: str, show: bool) -> None:
+    """Scores claims with the judge and prints any it doesn't fully support (no claims are removed here)."""
+    if not claims or not JUDGE_ON:
+        return
+    try:
+        verdicts = judge_claims(claims, chunks, LLM)
+    except AIFormatError:
+        VERDICTS["unjudged"] += len(claims)
+        return
+    for claim, verdict in zip(claims, verdicts):
+        VERDICTS[verdict.verdict] += 1
+        if verdict.verdict != "supported" or show:
+            print(f"   judge [{verdict.verdict}] {label}: {claim.text}  ({verdict.reason})")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--runs", type=int, default=3, help="how many times to run every check (default 3)")
     parser.add_argument("--show", action="store_true", help="print every answer and summary")
+    parser.add_argument("--no-judge", action="store_true", help="skip the citation judge (about half the AI calls)")
     args = parser.parse_args()
+    global JUDGE_ON
+    JUDGE_ON = not args.no_judge
 
     print(f"Q&A model: {config.OPENAI_ANSWER_MODEL} ({ANSWER_PROMPT_VERSION})   "
           f"Summary model: {config.OPENAI_MODEL} ({OVERVIEW_PROMPT_VERSION}, {SESSION_SUMMARY_PROMPT_VERSION})   "
@@ -138,6 +168,7 @@ def main() -> None:
                 continue
             passed = check(answer, chunks)
             q_passes[number] += passed
+            judge(answer.claims, chunks, f"Q{number}", args.show)
             pronoun_slips += guessed_pronoun(answer.claims)
             removed_total += answer.removed_claims
             if args.show or not passed:
@@ -156,7 +187,8 @@ def main() -> None:
         for patient, patient_id in patients.items():
             s_checks += 1
             try:
-                summary = generate_patient_overview(get_overview_chunks(patient_id))
+                overview_chunks = get_overview_chunks(patient_id)
+                summary = generate_patient_overview(overview_chunks)
             except AIFormatError as error:
                 print(f"\n--- run {run} overview {patient}: FAIL (unreadable reply): {error}")
                 continue
@@ -165,6 +197,7 @@ def main() -> None:
             diag_ok, diag_expected = DIAGNOSIS_CHECKS[patient]
             problems = summary_problems(summary) + ([] if diag_ok(diagnoses) else [f"diagnoses should be: {diag_expected}"])
             s_passes += not problems
+            judge([c for sec in summary.sections for c in sec.claims], overview_chunks, f"overview {patient}", args.show)
             if args.show or problems:
                 print(f"\n--- run {run} overview {patient}: {'PASS' if not problems else 'FAIL: ' + '; '.join(problems)}")
                 if args.show:
@@ -180,6 +213,7 @@ def main() -> None:
             removed_total += summary.removed_claims
             problems = summary_problems(summary)
             s_passes += not problems
+            judge([c for sec in summary.sections for c in sec.claims], chunks, f"session {file_name}", args.show)
             if args.show or problems:
                 print(f"\n--- run {run} session summary {file_name}: {'PASS' if not problems else 'FAIL: ' + '; '.join(problems)}")
                 if args.show:
@@ -198,6 +232,11 @@ def main() -> None:
     print(f"Cited:     every shown claim has a verified quote (enforced in code); "
           f"{removed_total} unverifiable claim(s) removed across all runs")
     print(f"Pronouns:  {pronoun_slips} Q&A answer(s) guessed the patient's pronouns")
+    judged = VERDICTS["supported"] + VERDICTS["partial"] + VERDICTS["unsupported"]
+    if JUDGE_ON and judged:
+        print(f"Faithful:  {VERDICTS['supported']}/{judged} = {VERDICTS['supported'] / judged:.0%} of claims fully supported "
+              f"by their cited chunks ({VERDICTS['partial']} partial, {VERDICTS['unsupported']} unsupported, "
+              f"{VERDICTS['unjudged']} unjudged; judge {LLM.judge_model}, {JUDGE_PROMPT_VERSION})")
 
 
 if __name__ == "__main__":

@@ -60,7 +60,7 @@ def setup(monkeypatch):
     monkeypatch.setattr(chat, "find_relevant_chunks", lambda *args, **kwargs: [CHUNK])
     replies = []
 
-    def fake_ai(system_prompt, user_message, model=None):
+    def fake_ai(system_prompt, user_message, **kwargs):
         return replies.pop(0) if replies else json.dumps({
             "status": "answered",
             "claims": [{"text": "Work stress increased.", "evidence": [EVIDENCE]}],

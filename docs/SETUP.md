@@ -69,16 +69,32 @@ Sign-in uses **Clerk**. A team leader sets it up once (see "Clerk setup" below) 
     ```bash
     cd backend && source .venv/Scripts/activate && pytest
     ```
+12. Make yourself an admin (once). Admins see an **Admin** link on the dashboard: invite therapists and choose the AI model.
+    ```bash
+    cd backend
+    python -m scripts.make_admin you@example.com
+    ```
+    If that email has no account yet, this creates an admin invitation instead: sign up with that email afterwards.
 
 ## Clerk setup (one person, once)
 
 1. Create a free account at https://clerk.com and a new application named **TheraRag**, with **Email** and **Password** sign-in turned on.
 2. **Dashboard → API keys:** copy the Publishable key (`pk_test_...`) and Secret key (`sk_test_...`). Share them in team chat, never in git.
 3. **Dashboard → Users → Create user**, twice: `demo@therarag.dev` and `other@therarag.dev`, with the same password. Share the password in team chat.
-4. **Dashboard → Access mode → Invite-only**, then save. Now only people you invite or create can sign up. To add a teammate, invite them or create their user in the dashboard.
+4. **Dashboard → Access mode → Public**, then save. The app itself is invitation-only: an admin invites an email on the app's **Admin** page, and anyone else who creates a Clerk login is refused by the backend and gets no account. (Invite-only in Clerk also works, but then every person must be invited twice: in Clerk *and* in the app.)
 5. **Dashboard → Configure → Protect → Rules → Device Trust → Manage**, turn **Enable** off, then save. Otherwise Clerk asks for an email code on each new browser, and the demo emails can't receive one.
 
-The first time each demo account signs in, the backend links it to the matching therapist from the seed script. Other new accounts start with no patients until they add or are given one.
+The first time each demo account signs in, the backend links it to the matching therapist from the seed script. Anyone else needs an invitation from an admin (step 12, then the Admin page); invited accounts start with no patients until they add or are given one.
+
+## AI model setup (admins, optional)
+
+By default the app uses OpenAI with `OPENAI_API_KEY` from `.env`. On the **Admin** page an admin can instead:
+
+- use the practice's **own OpenAI key** (stored encrypted; needs `SETTINGS_ENCRYPTION_KEY` in `.env`, see `.env.example`)
+- use a **local model**: install [Ollama](https://ollama.com), run `ollama pull llama3.1`, pick "Local model" with the Ollama preset, enter `llama3.1`, and click **Test connection**
+- turn on the **citation judge**, which double-checks every claim against its sources (slower, about twice the cost)
+
+Local models are free and keep patient text on your machine, but small ones follow the strict JSON and citation rules less reliably. Check with `python evaluation/run_llm_checks.py` before relying on one.
 
 ## Notes
 

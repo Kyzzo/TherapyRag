@@ -2,13 +2,14 @@ import { useState } from "react";
 import { UserButton } from "@clerk/react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { getPatients, createPatient } from "../api";
+import { getPatients, createPatient, getMe } from "../api";
 import type { SyntheticEvent } from "react";
 
 export default function DashboardPage() {
   // useQuery fetches the data and gives us loading / error states for free.
   const queryClient = useQueryClient();
   const patients = useQuery({ queryKey: ["patients"], queryFn: getPatients });
+  const me = useQuery({ queryKey: ["me"], queryFn: getMe }); // to show the Admin link to admins
 
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
@@ -72,6 +73,11 @@ export default function DashboardPage() {
           >
             {showForm ? "Cancel" : "+ Add Patient"}
           </button>
+          {me.data?.role === "admin" && (
+            <Link to="/admin" className="text-sm font-medium text-blue-600 hover:underline">
+              Admin
+            </Link>
+          )}
           <UserButton /> {/* Clerk's account menu: profile + sign out */}
         </div>
       </header>
