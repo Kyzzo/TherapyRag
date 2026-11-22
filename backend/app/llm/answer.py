@@ -71,9 +71,9 @@ def answer_question(question: str, chunks: list[dict]) -> Answer:
         return Answer(status=AnswerStatus.INSUFFICIENT_EVIDENCE)
 
     user_message = f"Patient records:\n\n{format_sources(chunks)}\n\nTherapist question: {question}"
-    reply = ask_for_json(ANSWER_SYSTEM_PROMPT, user_message, AIReply, model=config.OPENAI_ANSWER_MODEL)
+    reply = ask_for_json(ANSWER_SYSTEM_PROMPT, user_message, AIReply, model=config.LLM_ANSWER_MODEL)
     answer = check_source_attribution(reply, chunks)
-    answer.model = config.OPENAI_ANSWER_MODEL
+    answer.model = config.LLM_ANSWER_MODEL
     return answer
 
 
