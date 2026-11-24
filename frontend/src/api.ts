@@ -35,8 +35,12 @@ export type DocumentInfo = {
   document_type: string;
   file_name: string;
   processing_status: string;
-  created_at: string;
+  created_at: string; // when it was uploaded
+  document_date: string | null; // when the record was written
+  session_id: number | null;
 };
+// One therapist's assignment to a patient; ended_at null = still assigned.
+export type CareTeamEntry = { name: string; assigned_at: string; ended_at: string | null };
 export type Source = {
   number: number;
   document_id: number;
@@ -256,11 +260,13 @@ export const getSessionSummaries = (patientId: number) =>
 export async function uploadDocument(
   id: number,
   file: File,
-  documentType: string
+  documentType: string,
+  documentDate?: string // YYYY-MM-DD: when the record was written (a transcript also becomes a session on this date)
 ) {
   const form = new FormData();
   form.append("file", file);
   form.append("document_type", documentType);
+  if (documentDate) form.append("document_date", documentDate);
   return (
     await request(`/patients/${id}/documents`, { method: "POST", body: form })
   ).json();
@@ -284,3 +290,13 @@ export const getAdminTherapists = () => getJson<TherapistAdmin[]>("/admin/therap
 export const getAISettings = () => getJson<AISettings>("/admin/ai-settings");
 export const saveAISettings = (settings: AISettingsInput) => sendJson<AISettings>("PUT", "/admin/ai-settings", settings);
 export const testAISettings = (settings: AISettingsInput) => postJson<AITestResult>("/admin/ai-settings/test", settings);
+
+// ---------- Care team, transfers, note editing ----------
+export const getCareTeam = (id: number) => getJson<CareTeamEntry[]>(`/patients/${id}/care-team`);
+export const transferPatient = (id: number, email: string) =>
+  postJson<{ ok: boolean }>(`/patients/${id}/transfer`, { email });
+export const updateNote = (noteId: number, noteText: string) =>
+  sendJson<Note>("PUT", `/notes/${noteId}`, { note_text: noteText });
+export const deleteNote = async (noteId: number) => {
+  await request(`/notes/${noteId}`, { method: "DELETE" }); // 204: no body to read
+};

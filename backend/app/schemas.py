@@ -56,7 +56,9 @@ class DocumentOut(FromDatabase):
     document_type: str
     file_name: str
     processing_status: str
-    created_at: datetime
+    created_at: datetime  # when it was uploaded
+    document_date: date | None = None  # when the record was written (set on upload)
+    session_id: int | None = None
 
 
 # ---------- Notes ----------
@@ -211,3 +213,11 @@ class AITestOut(BaseModel):
     ok: bool
     model: str
     message: str
+
+
+class CareTeamEntryOut(BaseModel):
+    """One therapist's assignment to a patient. ended_at empty = still assigned."""
+
+    name: str
+    assigned_at: datetime
+    ended_at: datetime | None

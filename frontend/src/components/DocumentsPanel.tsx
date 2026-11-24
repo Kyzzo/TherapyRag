@@ -14,6 +14,7 @@ export default function DocumentsPanel({ patientId }: { patientId: number }) {
   const queryClient = useQueryClient();
   const [file, setFile] = useState<File | null>(null);
   const [documentType, setDocumentType] = useState("session_transcript");
+  const [recordDate, setRecordDate] = useState(""); // when the record was written; empty = today
 
   const documents = useQuery({
     queryKey: ["documents", patientId],
@@ -24,10 +25,12 @@ export default function DocumentsPanel({ patientId }: { patientId: number }) {
   });
 
   const upload = useMutation({
-    mutationFn: () => uploadDocument(patientId, file!, documentType),
+    mutationFn: () => uploadDocument(patientId, file!, documentType, recordDate || undefined),
     onSuccess: () => {
       setFile(null);
+      setRecordDate("");
       queryClient.invalidateQueries({ queryKey: ["documents", patientId] }); // refresh the list
+      queryClient.invalidateQueries({ queryKey: ["sessions", patientId] }); // a transcript adds a session
     },
   });
 
@@ -38,9 +41,12 @@ export default function DocumentsPanel({ patientId }: { patientId: number }) {
       <ul className="mb-4 space-y-1 text-sm">
         {documents.data?.map((doc) => (
           <li key={doc.document_id} className="flex items-center justify-between">
-            <button className="text-blue-600 hover:underline" onClick={() => openDocument(doc.document_id)}>
-              {doc.file_name}
-            </button>
+            <span>
+              <button className="text-blue-600 hover:underline" onClick={() => openDocument(doc.document_id)}>
+                {doc.file_name}
+              </button>
+              {doc.document_date && <span className="ml-2 text-xs text-slate-500">{doc.document_date}</span>}
+            </span>
             <span className={`rounded px-2 text-xs ${STATUS_COLORS[doc.processing_status] ?? ""}`}>{doc.processing_status}</span>
           </li>
         ))}
@@ -53,6 +59,16 @@ export default function DocumentsPanel({ patientId }: { patientId: number }) {
           <option value="diagnosis_record">Diagnosis record</option>
           <option value="clinical_note">Clinical note</option>
         </select>
+        <label className="flex items-center gap-1 text-slate-600">
+          Record date
+          <input
+            type="date"
+            className="rounded border p-1"
+            value={recordDate}
+            max={new Date().toISOString().slice(0, 10)}
+            onChange={(e) => setRecordDate(e.target.value)}
+          />
+        </label>
         <button
           className="rounded bg-blue-600 px-3 py-1 text-white disabled:opacity-50"
           disabled={!file || upload.isPending}

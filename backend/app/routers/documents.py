@@ -1,6 +1,7 @@
 """Upload documents, list them, and download the originals."""
 
 import uuid
+from datetime import date
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, Request, Response, UploadFile
@@ -10,7 +11,7 @@ from sqlalchemy.orm import Session
 from app import config, storage
 from app.audit import log_action
 from app.database import get_db
-from app.models import Document, Therapist
+from app.models import Document, Therapist, TherapySession
 from app.rag.ingest import ingest_document_in_background
 from app.schemas import DocumentOut
 from app.security import get_current_therapist, require_patient_access
@@ -32,6 +33,7 @@ async def upload_document(
     file: UploadFile = File(...),
     document_type: str = Form("session_transcript"),
     session_id: int | None = Form(None),
+    document_date: date | None = Form(None),  # when the record was WRITTEN (e.g. the session date), not uploaded
     db: Session = Depends(get_db),
     therapist: Therapist = Depends(get_current_therapist),
 ):
@@ -48,6 +50,25 @@ async def upload_document(
     if len(data) == 0:
         raise HTTPException(status_code=400, detail="File is empty.")
 
+    if document_date is not None and document_date > date.today():
+        raise HTTPException(status_code=400, detail="The record date can't be in the future.")
+
+    # Link to a session: an explicit one must belong to THIS patient; a transcript without one gets a
+    # new session on its record date, so it appears on the timeline and can be summarized.
+    if session_id is not None:
+        session = db.get(TherapySession, session_id)
+        if session is None or session.patient_id != patient_id:
+            raise HTTPException(status_code=400, detail="That session doesn't belong to this patient.")
+    elif document_type == "session_transcript":
+        session = TherapySession(
+            patient_id=patient_id,
+            therapist_id=therapist.therapist_id,
+            session_date=document_date or date.today(),
+        )
+        db.add(session)
+        db.flush()  # gives the session its ID
+        session_id = session.session_id
+
     # 2. Save the original file. A random name stops people guessing file paths.
     storage_path = f"patients/{patient_id}/{uuid.uuid4()}{extension}"
     storage.save_file(storage_path, data)
@@ -58,6 +79,7 @@ async def upload_document(
         session_id=session_id,
         uploaded_by=therapist.therapist_id,
         document_type=document_type,
+        document_date=document_date,
         file_name=file_name,
         storage_path=storage_path,
         processing_status="pending",

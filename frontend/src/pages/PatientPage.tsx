@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Link, useParams } from "react-router-dom";
 import { getDiagnoses, getPatient } from "../api";
 import AiOverview from "../components/AiOverview";
+import CareTeamPanel from "../components/CareTeamPanel";
 import ChatPanel from "../components/ChatPanel";
 import DocumentsPanel from "../components/DocumentsPanel";
 import NotesPanel from "../components/NotesPanel";
@@ -86,6 +87,7 @@ export default function PatientPage() {
           <SessionTimeline patientId={patientId} />
           <DocumentsPanel patientId={patientId} />
           <NotesPanel patientId={patientId} />
+          <CareTeamPanel patientId={patientId} />
         </div>
 
         {/* Right column: ask the AI */}
