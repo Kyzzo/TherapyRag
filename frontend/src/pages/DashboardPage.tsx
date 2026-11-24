@@ -1,14 +1,26 @@
 import { useState } from "react";
-import { UserButton } from "@clerk/react";
+import { useAuth, UserButton } from "@clerk/react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
-import { getPatients, createPatient } from "../api";
+import {
+  getPatients,
+  createPatient,
+  deletePatient,
+  getCurrentTherapist,
+} from "../api";
 import type { SyntheticEvent } from "react";
 
 export default function DashboardPage() {
   // useQuery fetches the data and gives us loading / error states for free.
   const queryClient = useQueryClient();
   const patients = useQuery({ queryKey: ["patients"], queryFn: getPatients });
+  const { userId } = useAuth();
+
+  const currentTherapist = useQuery({
+    queryKey: ["current-therapist", userId],
+    queryFn: getCurrentTherapist,
+    enabled: Boolean(userId),
+  });
 
   const [showForm, setShowForm] = useState(false);
   const [name, setName] = useState("");
@@ -22,12 +34,21 @@ export default function DashboardPage() {
       queryClient.invalidateQueries({ queryKey: ["patients"] });
       setName("");
       setDateOfBirth("");
-      setStatus("Active");
+      setStatus("active");
       setFormError("");
       setShowForm(false);
     },
     onError: (error) => {
       setFormError(error.message || "Could not add patient.");
+    },
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: deletePatient,
+    onSuccess: async () => {
+      // discard cached profile and chat data from previously visited pages
+      queryClient.removeQueries({ type: "inactive" });
+      await queryClient.invalidateQueries({ queryKey: ["patients"] });
     },
   });
 
@@ -133,8 +154,8 @@ export default function DashboardPage() {
               onChange={(event) => setStatus(event.target.value)}
               className={inputClass}
             >
-              <option value="Active">Active</option>
-              <option value="Inactive">Inactive</option>
+              <option value="Active">active</option>
+              <option value="Inactive">inactive</option>
             </select>
           </div>
 
@@ -160,7 +181,7 @@ export default function DashboardPage() {
       {patients.error && (
         <p className="text-red-600">{patients.error.message}</p>
       )}
-      
+
       {patients.data?.length === 0 && (
         <div className="rounded-xl border border-dashed border-slate-300 bg-white p-8 text-center">
           <p className="font-medium text-slate-700">No patients yet</p>
@@ -169,28 +190,59 @@ export default function DashboardPage() {
           </p>
         </div>
       )}
-      
+
       <ul className="grid gap-3 sm:grid-cols-2">
         {patients.data?.map((patient) => (
-          <li key={patient.patient_id}>
+          <li
+            key={patient.patient_id}
+            className="rounded-xl border border-slate-200 bg-white shadow-sm"
+          >
             <Link
               to={`/patients/${patient.patient_id}`}
-              className="block rounded-xl border border-slate-200 bg-white p-4 shadow-sm transition hover:border-blue-300 hover:shadow-md"
+              className="block rounded-xl px-4 py-3 hover:bg-slate-50"
             >
               <p className="font-semibold">{patient.name}</p>
 
               <span
                 className={`mt-1 inline-block rounded-full px-2 py-0.5 text-xs font-medium ${
-                  patient.status === "Active"
+                  patient.status.toLowerCase() === "active"
                     ? "bg-green-100 text-green-700"
                     : "bg-slate-200 text-slate-600"
                 }`}
               >
-                {patient.status}
+                {patient.status.toLowerCase()}
               </span>
             </Link>
+
+            {currentTherapist.data?.role == "admin" && (
+              <button
+                type="button"
+                className="block w-full rounded-b-xl border-t border-slate-100  px-4 py-2 text-left text-sm font-medium text-red-700 hover:bg-red-50 disabled:opacity-50"
+                disabled={deleteMutation.isPending}
+                onClick={() => {
+                  const confirmed = window.confirm(
+                    `Permanently delete ${patient.name} (ID ${patient.patient_id})?\n\n` +
+                      "This deletes their records, uploaded documents, notes, and saved chats for every therapist. This cannot be undone"
+                  );
+                  if (confirmed) {
+                    deleteMutation.mutate(patient.patient_id);
+                  }
+                }}
+              >
+                {deleteMutation.isPending &&
+                deleteMutation.variables === patient.patient_id
+                  ? "Deleting..."
+                  : "Delete patient"}
+              </button>
+            )}
           </li>
         ))}
+        {deleteMutation.error && (
+          <p role="alert" className="mb-3 text-sm text-red-600">
+            Could not finish deleting patient {deleteMutation.variables}.{" "}
+            {deleteMutation.error.message}
+          </p>
+        )}
       </ul>
     </div>
   );
