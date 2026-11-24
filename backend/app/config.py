@@ -26,6 +26,9 @@ CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY", "")
 LLM_MODEL = os.getenv("LLM_MODEL") or os.getenv("OPENAI_MODEL") or "gpt-4o-mini"  # summaries and anything else
 # Q&A uses a stronger model: in live checks gpt-4o-mini missed conflicts between records.
 LLM_ANSWER_MODEL = os.getenv("LLM_ANSWER_MODEL") or os.getenv("OPENAI_ANSWER_MODEL") or "gpt-4o"
+# Summaries (overviews, session summaries). Defaults to the answer model: in live checks the citation judge
+# caught gpt-4o-mini adding details the records don't contain. Summaries are rare and saved, so cost is small.
+LLM_SUMMARY_MODEL = os.getenv("LLM_SUMMARY_MODEL") or LLM_ANSWER_MODEL
 # Citation judge (app/llm/judge.py); empty = same as the answer model. A different model is a more independent check.
 LLM_JUDGE_MODEL = os.getenv("LLM_JUDGE_MODEL") or os.getenv("OPENAI_JUDGE_MODEL") or ""
 # Only for self-hosted or proxy servers (e.g. Ollama on another machine). Leave empty for normal providers.
@@ -64,3 +67,31 @@ FRONTEND_URL = os.getenv("FRONTEND_URL", "http://localhost:5173")
 # Upload rules
 ALLOWED_FILE_TYPES = {".pdf", ".docx", ".txt"}
 MAX_UPLOAD_BYTES = 10 * 1024 * 1024  # 10 MB
+
+# ---------- Production safety ----------
+# development (default): the defaults above are fine on a laptop.
+# production: the backend REFUSES TO START if a secret is missing or still a default (see problems_for_production),
+# and the interactive API docs (/docs) are switched off.
+APP_ENV = os.getenv("APP_ENV", "development").lower()
+IS_PRODUCTION = APP_ENV == "production"
+
+# Abuse/cost guard: AI requests (questions, summaries) per therapist per hour. See app/rate_limit.py.
+AI_REQUESTS_PER_HOUR = int(os.getenv("AI_REQUESTS_PER_HOUR", "120"))
+
+
+def problems_for_production() -> list[str]:
+    """Settings that are unsafe for a real deployment (empty list = OK)."""
+    problems = []
+    if "therarag:therarag@" in DATABASE_URL:
+        problems.append("DATABASE_URL still uses the default password (therarag)")
+    if S3_SECRET_KEY in ("", "therarag-secret") or S3_ACCESS_KEY in ("", "therarag"):
+        problems.append("S3_ACCESS_KEY / S3_SECRET_KEY are still the defaults")
+    if not CLERK_PUBLISHABLE_KEY or not CLERK_SECRET_KEY:
+        problems.append("VITE_CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY must be set")
+    elif CLERK_PUBLISHABLE_KEY.startswith("pk_test_") or CLERK_SECRET_KEY.startswith("sk_test_"):
+        problems.append("Clerk keys are development keys (pk_test_/sk_test_): use the production instance's pk_live_/sk_live_")
+    if not SETTINGS_ENCRYPTION_KEY:
+        problems.append("SETTINGS_ENCRYPTION_KEY must be set")
+    if FRONTEND_URL.startswith("http://localhost") or not FRONTEND_URL.startswith("https://"):
+        problems.append("FRONTEND_URL must be the site's real https:// address")
+    return problems

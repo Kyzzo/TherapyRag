@@ -51,6 +51,12 @@ export default function DocumentsPanel({ patientId }: { patientId: number }) {
           </li>
         ))}
       </ul>
+      {documents.data?.some((doc) => doc.processing_status === "failed") && (
+        <p className="-mt-2 mb-4 text-xs text-slate-600">
+          A file usually fails because it has no readable text, e.g. a scanned PDF (a photo of a page). Scanned files
+          aren&apos;t supported: upload the original Word or text file, or a PDF you can select text in.
+        </p>
+      )}
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <input type="file" accept=".pdf,.docx,.txt" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />

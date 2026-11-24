@@ -37,7 +37,7 @@ async def upload_document(
     db: Session = Depends(get_db),
     therapist: Therapist = Depends(get_current_therapist),
 ):
-    require_patient_access(db, therapist.therapist_id, patient_id)
+    require_patient_access(db, therapist.therapist_id, patient_id, write=True)
 
     # 1. Validate the file
     file_name = Path(file.filename or "upload").name

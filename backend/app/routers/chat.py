@@ -35,6 +35,7 @@ from app.schemas import (
     SessionSummaryOut,
     SourceOut,
 )
+from app.rate_limit import limit_ai_requests
 from app.security import get_current_therapist, require_patient_access
 
 router = APIRouter(tags=["AI Chat"])
@@ -129,7 +130,7 @@ def get_patient_session(db: Session, patient_id: int, session_id: int) -> Therap
 
 # ---------- Ask about this patient ----------
 
-@router.post("/patients/{patient_id}/chat", response_model=ChatOut)
+@router.post("/patients/{patient_id}/chat", response_model=ChatOut, dependencies=[Depends(limit_ai_requests)])
 def ask_about_patient(
     patient_id: int,
     body: ChatIn,
@@ -210,7 +211,7 @@ def ask_about_patient(
 
 # ---------- Patient overview ----------
 
-@router.post("/patients/{patient_id}/overview", response_model=OverviewOut)
+@router.post("/patients/{patient_id}/overview", response_model=OverviewOut, dependencies=[Depends(limit_ai_requests)])
 def generate_overview(
     patient_id: int,
     request: Request,
@@ -248,7 +249,7 @@ def get_overview(patient_id: int, db: Session = Depends(get_db), therapist: Ther
 
 # ---------- Session summaries ----------
 
-@router.post("/patients/{patient_id}/sessions/{session_id}/summary", response_model=OverviewOut)
+@router.post("/patients/{patient_id}/sessions/{session_id}/summary", response_model=OverviewOut, dependencies=[Depends(limit_ai_requests)])
 def summarize_session(
     patient_id: int,
     session_id: int,
@@ -326,7 +327,21 @@ def list_messages(conversation_id: int, db: Session = Depends(get_db), therapist
     if conversation is None or conversation.therapist_id != therapist.therapist_id:
         raise HTTPException(status_code=404, detail="Conversation not found.")
     require_patient_access(db, therapist.therapist_id, conversation.patient_id)
-    # TODO (Backend, Week 5): also return each AI message's sources from message_sources.
-    return db.scalars(
+    messages = db.scalars(
         select(ChatMessage).where(ChatMessage.conversation_id == conversation_id).order_by(ChatMessage.message_id)
     ).all()
+    # Each AI answer's numbered sources were saved with it (ai_outputs), so reopened chats keep their citations.
+    saved = db.scalars(
+        select(AIOutput).where(AIOutput.kind == "answer", AIOutput.message_id.in_([m.message_id for m in messages]))
+    ).all()
+    sources_by_message = {row.message_id: [SourceOut(**s) for s in json.loads(row.sources)] for row in saved}
+    return [
+        MessageOut(
+            message_id=m.message_id,
+            sender_type=m.sender_type,
+            message_text=m.message_text,
+            created_at=m.created_at,
+            sources=sources_by_message.get(m.message_id, []),
+        )
+        for m in messages
+    ]

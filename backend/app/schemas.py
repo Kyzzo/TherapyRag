@@ -134,6 +134,7 @@ class MessageOut(FromDatabase):
     sender_type: str
     message_text: str
     created_at: datetime
+    sources: list["SourceOut"] = []  # AI answers: the numbered sources their [n] citations point to
 
 
 class SectionOut(BaseModel):

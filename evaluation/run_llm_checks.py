@@ -27,7 +27,6 @@ ROOT = Path(__file__).resolve().parents[1]
 os.environ["QDRANT_URL"] = ":memory:"
 sys.path.insert(0, str(ROOT / "backend"))
 
-from app import config
 from app.llm.answer import Answer, answer_question
 from app.llm.citations import AIFormatError, Claim
 from app.llm.judge import JUDGE_PROMPT_VERSION, judge_claims
@@ -150,8 +149,9 @@ def main() -> None:
     global JUDGE_ON
     JUDGE_ON = not args.no_judge
 
-    print(f"Q&A model: {config.LLM_ANSWER_MODEL} ({ANSWER_PROMPT_VERSION})   "
-          f"Summary model: {config.LLM_MODEL} ({OVERVIEW_PROMPT_VERSION}, {SESSION_SUMMARY_PROMPT_VERSION})   "
+    # The models the answers and summaries below actually use (same settings the app falls back to).
+    print(f"Q&A model: {LLM.answer_model} ({ANSWER_PROMPT_VERSION})   "
+          f"Summary model: {LLM.summary_model} ({OVERVIEW_PROMPT_VERSION}, {SESSION_SUMMARY_PROMPT_VERSION})   "
           f"Runs: {args.runs}")
     patients = index_demo_documents()
     removed_total = 0

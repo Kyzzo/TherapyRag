@@ -18,8 +18,20 @@ function RequireSignIn({ children }: { children: ReactNode }) {
   return children;
 }
 
+// Shown on every page: this is a class project, not a medical records system.
+function DemoNotice() {
+  return (
+    <div role="note" className="bg-amber-100 px-4 py-1 text-center text-xs text-amber-900">
+      Demo with fictional records only. Not for real patient data: record text is sent to an outside AI
+      provider, and the system is not HIPAA compliant.
+    </div>
+  );
+}
+
 export default function App() {
   return (
+    <>
+    <DemoNotice />
     <Routes>
       <Route path="/sign-in/*" element={<SignInPage />} />
       <Route path="/sign-up/*" element={<SignUpPage />} />
@@ -28,5 +40,6 @@ export default function App() {
       <Route path="/patients/:patientId" element={<RequireSignIn><PatientPage /></RequireSignIn>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </>
   );
 }

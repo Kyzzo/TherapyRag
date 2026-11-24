@@ -13,7 +13,8 @@ import argparse
 
 from sqlalchemy import func, select
 
-from app.database import Base, SessionLocal, engine
+from app.database import SessionLocal
+from app.migrations import run_migrations
 from app.models import Invitation, Therapist
 
 
@@ -25,7 +26,7 @@ def main() -> None:
     email = args.email.strip().lower()
     role = "therapist" if args.remove else "admin"
 
-    Base.metadata.create_all(engine)  # adds the invitations table if this database predates it
+    run_migrations()  # adds the invitations table if this database predates it
     with SessionLocal() as db:
         therapist = db.scalar(select(Therapist).where(func.lower(Therapist.email) == email))
         if therapist:

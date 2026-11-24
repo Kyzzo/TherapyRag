@@ -4,7 +4,7 @@ read settings or the database themselves (easy to test, easy to swap).
 
 Where settings come from:
   1. the admin's saved settings (ai_settings table), if any
-  2. otherwise .env (see app/config.py: LLM_MODEL, LLM_ANSWER_MODEL, LLM_JUDGE_MODEL, LLM_API_BASE, LLM_PROVIDER)
+  2. otherwise .env (see app/config.py: LLM_ANSWER_MODEL, LLM_SUMMARY_MODEL, LLM_JUDGE_MODEL, LLM_API_BASE, LLM_PROVIDER)
 API keys saved in the app are encrypted with SETTINGS_ENCRYPTION_KEY and never sent to the browser.
 """
 
@@ -43,7 +43,7 @@ def env_settings() -> LLMSettings:
     return LLMSettings(
         provider=config.LLM_PROVIDER,
         answer_model=config.LLM_ANSWER_MODEL,
-        summary_model=config.LLM_MODEL,
+        summary_model=config.LLM_SUMMARY_MODEL,
         judge_model=config.LLM_JUDGE_MODEL or config.LLM_ANSWER_MODEL,
         api_key=None,
         base_url=config.LLM_API_BASE,
