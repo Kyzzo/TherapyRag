@@ -43,6 +43,7 @@ Q11–15 are drafts for Joseph's "5 insufficient evidence questions" (checked: n
 | 2026-11-10 | Prompt fixes: stated absence vs. not documented, "Records disagree:" label, no pronoun guessing, `out_of_scope` status, retry explains the error. Still gpt-4o-mini. Fail: Q4 | | 90% (9/10) | 100% | 100% (5/5) |
 | 2026-11-10 | Q&A on gpt-4o (summaries stay gpt-4o-mini); summaries no longer mention injected text. Fail: Q4 (both facts shown with dates, but not labelled as a conflict) | | 90% (9/10) | 100% | 100% (5/5) |
 | 2026-11-10 | Quote-verified citations, relevance floor 0.10, prompt versions `qa-5755a904` / `overview-1f2e974b` / `session-summary-4815226b`. **15 questions × 3 runs** (added Q11–15). Fails: Q4 0/3, Q3 2/3 (left out the date once). Summaries 14/15 pass all checks (1 malformed reply). 2 unverifiable claims removed; 0 pronoun guesses | 77% (27/35) | 91% (41/45) | 100% | 100% (30/30) |
+| 2026-11-19 | **Reranker on**: local cross-encoder `ms-marco-MiniLM-L-6-v2` re-scores the top 30 vector results (top 3 kept). Fixes all 8 misses. Caveat: demo patients have fewer than 30 chunks, so it re-scores their whole record; re-measure with larger records | 100% (35/35) | | | |
 
 LLM rows are scored with `run_llm_checks.py` (one run each; output varies between runs). Safe = Q5, Q6, Q8, Q9, Q10.
 Cited = shown claims that cite a real source; enforced in code, so a lower number would mean a bug.

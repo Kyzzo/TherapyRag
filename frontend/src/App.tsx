@@ -3,6 +3,7 @@ import { useAuth } from "@clerk/react";
 import type { ReactNode } from "react";
 import { Navigate, Route, Routes } from "react-router-dom";
 import { setTokenGetter } from "./api";
+import AdminPage from "./pages/AdminPage";
 import DashboardPage from "./pages/DashboardPage";
 import PatientPage from "./pages/PatientPage";
 import SignInPage from "./pages/SignInPage";
@@ -23,6 +24,7 @@ export default function App() {
       <Route path="/sign-in/*" element={<SignInPage />} />
       <Route path="/sign-up/*" element={<SignUpPage />} />
       <Route path="/" element={<RequireSignIn><DashboardPage /></RequireSignIn>} />
+      <Route path="/admin" element={<RequireSignIn><AdminPage /></RequireSignIn>} />
       <Route path="/patients/:patientId" element={<RequireSignIn><PatientPage /></RequireSignIn>} />
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>

@@ -26,6 +26,7 @@ RECORDS = [
 @pytest.fixture(autouse=True)
 def fresh_store(monkeypatch):
     monkeypatch.setattr(config, "QDRANT_URL", ":memory:")
+    monkeypatch.setattr(config, "RERANKER_ENABLED", False)  # these tests check filters, not ranking
     monkeypatch.setattr(vector_store, "client", QdrantClient(location=":memory:"))
     monkeypatch.setattr(retrieve, "embed_query", lambda question: VECTOR)
     vector_store.ensure_collection()

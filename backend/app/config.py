@@ -26,8 +26,27 @@ CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY", "")
 LLM_MODEL = os.getenv("LLM_MODEL") or os.getenv("OPENAI_MODEL") or "gpt-4o-mini"  # summaries and anything else
 # Q&A uses a stronger model: in live checks gpt-4o-mini missed conflicts between records.
 LLM_ANSWER_MODEL = os.getenv("LLM_ANSWER_MODEL") or os.getenv("OPENAI_ANSWER_MODEL") or "gpt-4o"
+# Citation judge (app/llm/judge.py); empty = same as the answer model. A different model is a more independent check.
+LLM_JUDGE_MODEL = os.getenv("LLM_JUDGE_MODEL") or os.getenv("OPENAI_JUDGE_MODEL") or ""
 # Only for self-hosted or proxy servers (e.g. Ollama on another machine). Leave empty for normal providers.
 LLM_API_BASE = os.getenv("LLM_API_BASE") or None
+
+# Everything above is a DEFAULT: an admin can change provider, models, and key in the app (Admin page -> AI model).
+#   litellm            -> any LiteLLM model name (see above); the provider's key comes from .env
+#   openai_compatible  -> a server that speaks the OpenAI API at LLM_API_BASE, e.g. LM Studio
+#                         http://localhost:1234/v1 or Ollama http://localhost:11434/v1
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "litellm")
+
+# Encrypts API keys that admins save in the app. Generate one with:
+#   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+# Changing or losing it makes saved keys unreadable (admins re-enter them); .env keys are unaffected.
+SETTINGS_ENCRYPTION_KEY = os.getenv("SETTINGS_ENCRYPTION_KEY", "")
+
+# Reranker: after vector search finds RERANK_CANDIDATES chunks, a small local cross-encoder model
+# re-scores each (question, chunk) pair and the best `limit` are kept. See app/rag/rerank.py.
+RERANKER_ENABLED = os.getenv("RERANKER_ENABLED", "true").lower() == "true"  # retrieval eval: 27/35 off -> 35/35 on
+RERANKER_MODEL = os.getenv("RERANKER_MODEL", "cross-encoder/ms-marco-MiniLM-L-6-v2")  # or a local folder path (offline)
+RERANK_CANDIDATES = int(os.getenv("RERANK_CANDIDATES", "30"))
 
 # Chunks scoring below this (cosine similarity) are never sent to the AI.
 # Tuned 2026-11-10 on the demo data: the CORRECT record scored as low as 0.127, while unanswerable

@@ -16,8 +16,9 @@ from enum import StrEnum
 
 from pydantic import BaseModel, Field
 
-from app import config
 from app.llm.citations import Claim, ask_for_json, keep_cited_claims
+from app.llm.judge import ClaimVerdict, apply_judge
+from app.llm.settings import LLMSettings, env_settings
 from app.llm.prompts import (
     ANSWER_PROMPT_VERSION,
     ANSWER_SYSTEM_PROMPT,
@@ -49,6 +50,10 @@ class Answer(AIReply):
     removed_claims: int = 0  # how many claims the check threw out (worth logging / showing)
     prompt_version: str = ANSWER_PROMPT_VERSION
     model: str | None = None  # None = no AI call was made (e.g. no records found)
+    # Citation judge (only when live judging is on in AI settings):
+    judged: bool = False  # True = the judge checked these claims
+    judge_verdicts: list[ClaimVerdict] = Field(default_factory=list)  # one per claim BEFORE removal
+    removed_by_judge: int = 0
 
     @property
     def text(self) -> str:
@@ -65,15 +70,25 @@ class Answer(AIReply):
         return text
 
 
-def answer_question(question: str, chunks: list[dict]) -> Answer:
+def answer_question(question: str, chunks: list[dict], llm: LLMSettings | None = None) -> Answer:
+    """llm = which provider/model to use (the admin's AI settings); None = .env defaults."""
     # No records found? Don't even ask the AI. It would have nothing to base an answer on.
     if not chunks:
         return Answer(status=AnswerStatus.INSUFFICIENT_EVIDENCE)
 
+    llm = llm or env_settings()
     user_message = f"Patient records:\n\n{format_sources(chunks)}\n\nTherapist question: {question}"
-    reply = ask_for_json(ANSWER_SYSTEM_PROMPT, user_message, AIReply, model=config.LLM_ANSWER_MODEL)
+    reply = ask_for_json(ANSWER_SYSTEM_PROMPT, user_message, AIReply, llm=llm, purpose="answer")
     answer = check_source_attribution(reply, chunks)
-    answer.model = config.LLM_ANSWER_MODEL
+    answer.model = llm.answer_model
+
+    if llm.judge_live and answer.claims:
+        kept, verdicts, judged = apply_judge(answer.claims, chunks, llm)
+        answer.judged, answer.judge_verdicts = judged, verdicts
+        answer.removed_by_judge = len(answer.claims) - len(kept)
+        answer.claims = kept
+        if not kept and answer.status is not AnswerStatus.OUT_OF_SCOPE:
+            answer.status = AnswerStatus.INSUFFICIENT_EVIDENCE
     return answer
 
 

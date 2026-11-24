@@ -12,16 +12,17 @@ import base64
 import json
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import config
 from app.database import get_db
-from app.models import Therapist, TherapistPatientAccess, Patient
+from app.models import Invitation, Patient, Therapist, TherapistPatientAccess
 
 # Tells FastAPI to read the token from the "Authorization: Bearer <token>" header.
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -86,14 +87,27 @@ def find_or_create_therapist(db: Session, clerk_user_id: str, profile: dict) -> 
     """
     Links a Clerk account to a row in our therapists table, using the VERIFIED email:
       - a therapist with that email exists (e.g. made by the seed script) -> link it
-      - otherwise -> create a new therapist with no patients (someone must grant access)
+      - an admin invited that email -> create a therapist (no patients yet) with the invited role
+      - otherwise -> refused: sign-up is invitation-only
     """
     if not (profile["email"] and profile["email_verified"]):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Please verify your email address first.")
-    therapist = db.scalar(select(Therapist).where(Therapist.email == profile["email"]))
+    email = profile["email"].strip().lower()
+    therapist = db.scalar(select(Therapist).where(func.lower(Therapist.email) == email))
     if therapist is None:
-        therapist = Therapist(name=profile["name"], email=profile["email"])
+        invitation = db.scalar(
+            select(Invitation)
+            .where(Invitation.email == email, Invitation.accepted_at.is_(None), Invitation.revoked_at.is_(None))
+            .order_by(Invitation.invitation_id.desc())
+        )
+        if invitation is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This email hasn't been invited. Ask your practice admin for an invitation.",
+            )
+        therapist = Therapist(name=profile["name"], email=email, role=invitation.role)
         db.add(therapist)
+        invitation.accepted_at = datetime.now(timezone.utc)
     therapist.clerk_user_id = clerk_user_id
     db.commit()
     db.refresh(therapist)
@@ -122,6 +136,13 @@ def get_current_therapist(
         except (urllib.error.URLError, KeyError):
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Could not reach Clerk. Try again.")
         therapist = find_or_create_therapist(db, clerk_user_id, profile)
+    return therapist
+
+
+def require_admin(therapist: Therapist = Depends(get_current_therapist)) -> Therapist:
+    """Add `admin = Depends(require_admin)` to endpoints only admins may use."""
+    if therapist.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admins only.")
     return therapist
 
 

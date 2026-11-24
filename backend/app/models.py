@@ -177,3 +177,40 @@ class AIOutput(Base):
     model: Mapped[str | None] = mapped_column(String(50))  # None = no AI call was made
     removed_claims: Mapped[int] = mapped_column(default=0)
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class Invitation(Base):
+    """
+    Who is allowed to create an account. Sign-up is closed: a new Clerk account only gets a therapist
+    row if an admin invited its (verified) email first. Owner: Admin feature.
+    """
+
+    __tablename__ = "invitations"
+
+    invitation_id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(200), index=True)  # stored lowercase
+    role: Mapped[str] = mapped_column(String(50), default="therapist")  # role given on sign-up
+    invited_by: Mapped[int] = mapped_column(ForeignKey("therapists.therapist_id"))
+    created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    accepted_at: Mapped[datetime | None]  # set when the invited person signs up
+    revoked_at: Mapped[datetime | None]  # set when an admin cancels it
+
+
+class AISetting(Base):
+    """
+    Which AI model the practice uses, set by an admin. One row (id 1); no row = use .env.
+    The API key is stored ENCRYPTED (see app/llm/settings.py) and is never sent back to the browser.
+    """
+
+    __tablename__ = "ai_settings"
+
+    setting_id: Mapped[int] = mapped_column(primary_key=True)
+    provider: Mapped[str] = mapped_column(String(30), default="litellm")  # "litellm" or "openai_compatible" (see app/llm/settings.py)
+    base_url: Mapped[str | None] = mapped_column(String(300))  # server address, e.g. http://localhost:1234/v1 (LM Studio)
+    answer_model: Mapped[str] = mapped_column(String(100))
+    summary_model: Mapped[str] = mapped_column(String(100))
+    judge_model: Mapped[str | None] = mapped_column(String(100))  # empty = same as answer_model
+    api_key_encrypted: Mapped[str | None] = mapped_column(Text)  # empty = use OPENAI_API_KEY from .env
+    judge_live: Mapped[bool] = mapped_column(default=False)  # also check live answers with the judge
+    updated_by: Mapped[int | None] = mapped_column(ForeignKey("therapists.therapist_id"))
+    updated_at: Mapped[datetime] = mapped_column(server_default=func.now(), onupdate=func.now())

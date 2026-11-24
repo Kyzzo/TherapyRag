@@ -24,7 +24,7 @@ def fake_ai(monkeypatch, *replies: str) -> list[str]:
     calls: list[str] = []
     queue = list(replies)
 
-    def fake_ask_llm_json(system_prompt: str, user_message: str, model: str | None = None) -> str:
+    def fake_ask_llm_json(system_prompt: str, user_message: str, **kwargs) -> str:
         calls.append(user_message)
         return queue.pop(0)
 

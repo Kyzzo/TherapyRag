@@ -158,3 +158,56 @@ class SessionSummaryOut(BaseModel):
 
     session_id: int
     summary: OverviewOut
+
+
+# ---------- Admin ----------
+
+class InvitationIn(BaseModel):
+    email: str = Field(min_length=3, max_length=200)
+    role: str = "therapist"  # "therapist" or "admin"
+
+
+class InvitationOut(FromDatabase):
+    invitation_id: int
+    email: str
+    role: str
+    created_at: datetime
+    accepted_at: datetime | None
+    revoked_at: datetime | None
+
+
+class TherapistAdminOut(BaseModel):
+    therapist_id: int
+    name: str
+    email: str
+    role: str
+    signed_in: bool  # False = account exists (e.g. seeded) but nobody has signed in to it yet
+
+
+class AISettingsIn(BaseModel):
+    provider: str = "openai"  # "openai" or "openai_compatible"
+    base_url: str | None = Field(default=None, max_length=300)  # e.g. http://localhost:11434/v1 (Ollama)
+    answer_model: str = Field(min_length=1, max_length=100)
+    summary_model: str = Field(min_length=1, max_length=100)
+    judge_model: str | None = Field(default=None, max_length=100)  # empty = same as answer_model
+    api_key: str | None = Field(default=None, max_length=500)  # empty = keep the saved key
+    clear_api_key: bool = False
+    judge_live: bool = False
+
+
+class AISettingsOut(BaseModel):
+    source: str  # "saved" (set in the app) or "env" (nothing saved yet: .env defaults)
+    provider: str
+    base_url: str | None
+    answer_model: str
+    summary_model: str
+    judge_model: str
+    judge_live: bool
+    api_key_hint: str | None  # e.g. "…abcd" or "from .env"; the key itself is never returned
+    updated_at: datetime | None = None
+
+
+class AITestOut(BaseModel):
+    ok: bool
+    model: str
+    message: str

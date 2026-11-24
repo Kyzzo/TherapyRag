@@ -93,6 +93,11 @@ export default function DashboardPage() {
           >
             {showForm ? "Cancel" : "+ Add Patient"}
           </button>
+          {currentTherapist.data?.role === "admin" && (
+            <Link to="/admin" className="text-sm font-medium text-blue-600 hover:underline">
+              Admin
+            </Link>
+          )}
           <UserButton /> {/* Clerk's account menu: profile + sign out */}
         </div>
       </header>

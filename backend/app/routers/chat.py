@@ -10,6 +10,7 @@ import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
+from openai import OpenAIError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -18,6 +19,7 @@ from app.database import get_db
 from app.llm.answer import Answer, answer_question
 from app.llm.citations import AIFormatError, Claim
 from app.llm.prompts import AI_SUMMARY_LABEL
+from app.llm.settings import load_llm_settings
 from app.llm.summary import Summary, generate_patient_overview, generate_session_summary
 from app.models import AIOutput, ChatConversation, ChatMessage, MessageSource, Therapist, TherapySession
 from app.rag.retrieve import find_relevant_chunks, get_overview_chunks, get_session_chunks
@@ -38,6 +40,7 @@ from app.security import get_current_therapist, require_patient_access
 router = APIRouter(tags=["AI Chat"])
 
 AI_FORMAT_ERROR = "The AI returned an unreadable answer. Please try again."
+AI_UNAVAILABLE = "The AI model isn't responding. Try again, or ask an admin to check the AI settings."
 
 
 def chunks_to_sources(chunks: list[dict]) -> list[SourceOut]:
@@ -165,9 +168,11 @@ def ask_about_patient(
     # Step 4: Ask the AI to answer using only those chunks.
     # answer_question also removes any claim whose citations can't be verified against these chunks.
     try:
-        answer = answer_question(body.question, chunks)
+        answer = answer_question(body.question, chunks, load_llm_settings(db))
     except AIFormatError:
         raise HTTPException(status_code=502, detail=AI_FORMAT_ERROR)
+    except (OpenAIError, ValueError):
+        raise HTTPException(status_code=502, detail=AI_UNAVAILABLE)
 
     # Step 5: Save the question, the answer, which sources were used, and the full AI output
     db.add(ChatMessage(conversation_id=conversation.conversation_id, sender_type="therapist", message_text=body.question))
@@ -217,9 +222,11 @@ def generate_overview(
     log_action(db, therapist.therapist_id, patient_id, "generate_overview", request)
     chunks = get_overview_chunks(patient_id)  # a broad, date-ordered set, not one similarity search
     try:
-        summary = generate_patient_overview(chunks)
+        summary = generate_patient_overview(chunks, load_llm_settings(db))
     except AIFormatError:
         raise HTTPException(status_code=502, detail=AI_FORMAT_ERROR)
+    except (OpenAIError, ValueError):
+        raise HTTPException(status_code=502, detail=AI_UNAVAILABLE)
     row = save_output(
         db, kind="overview", result=summary, sources=chunks_to_sources(chunks),
         patient_id=patient_id, therapist_id=therapist.therapist_id,
@@ -256,9 +263,11 @@ def summarize_session(
 
     chunks = get_session_chunks(patient_id, session_id)  # this session's documents only
     try:
-        summary = generate_session_summary(chunks)
+        summary = generate_session_summary(chunks, load_llm_settings(db))
     except AIFormatError:
         raise HTTPException(status_code=502, detail=AI_FORMAT_ERROR)
+    except (OpenAIError, ValueError):
+        raise HTTPException(status_code=502, detail=AI_UNAVAILABLE)
     # Saved in ai_outputs, not sessions.summary: that column is the therapist's own summary.
     row = save_output(
         db, kind="session_summary", result=summary, sources=chunks_to_sources(chunks),
