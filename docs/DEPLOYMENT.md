@@ -47,7 +47,7 @@ api.therarag.example.org {
     reverse_proxy localhost:8000
 }
 ```
-Open ports 80 and 443 only. Postgres, Qdrant, and file storage are bound to `127.0.0.1` in `docker-compose.yml`
+Open ports 80 and 443 only. Postgres, Qdrant, and file storage are bound to loopback (`127.0.0.1` and `[::1]`) in `docker-compose.yml`
 and must stay unreachable from outside.
 
 ### 3. Clerk production instance

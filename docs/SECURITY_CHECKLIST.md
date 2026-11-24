@@ -40,7 +40,7 @@ which passed 18/18 both on the host and inside the Docker containers.
 |---|---|---|
 | Production mode refuses to start with default or missing secrets, development Clerk keys, or non-https site | ✅ | `test_deploy_readiness.py`, manual run |
 | `/docs` and the API schema are off in production | ✅ | manual run (404) |
-| Databases bound to `127.0.0.1` only (not reachable from the network) | ✅ | `docker compose ps` |
+| Databases bound to loopback only (`127.0.0.1` and `[::1]`, not reachable from the network) | ✅ | `docker compose ps` |
 | CORS allows only the site's own address | ✅ | container smoke test |
 | Containers run as a non-root user; images and Python packages pinned | ✅ | `backend/Dockerfile`, `requirements.txt`, `docker-compose.yml` |
 | Rate limit on AI requests per therapist (cost/abuse) | ✅ | `test_deploy_readiness.py` |
