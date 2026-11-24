@@ -47,7 +47,7 @@ def test_transfer_moves_access_and_keeps_history(setup):
     with pytest.raises(HTTPException):
         require_patient_access(db, a.therapist_id, alex.patient_id)
     history = patients.get_care_team(alex.patient_id, db, b)
-    assert [(h["name"], h["ended_at"] is None) for h in history] == [("Dr. A", False), ("Dr. B", True)]
+    assert [(h.name, h.ended_at is None) for h in history] == [("Dr. A", False), ("Dr. B", True)]
 
 
 def test_bad_transfers_are_rejected(setup):

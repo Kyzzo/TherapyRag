@@ -1,6 +1,6 @@
 """Therapist-private notes. Only the author can ever see their notes."""
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -37,5 +37,27 @@ def add_note(
     return note
 
 
-# TODO (Backend, Week 5): add PUT /notes/{note_id} and DELETE /notes/{note_id}.
-# Remember: check note.therapist_id == therapist.therapist_id before changing anything!
+
+def get_own_note(db: Session, therapist: Therapist, note_id: int) -> TherapistNote:
+    """The note, if it's this therapist's. Someone else's note looks the same as a missing one (reveals nothing)."""
+    note = db.get(TherapistNote, note_id)
+    if note is None or note.therapist_id != therapist.therapist_id:
+        raise HTTPException(status_code=404, detail="Note not found.")
+    require_patient_access(db, therapist.therapist_id, note.patient_id)  # e.g. lost access after a transfer
+    return note
+
+
+@router.put("/notes/{note_id}", response_model=NoteOut)
+def edit_note(note_id: int, body: NoteIn, db: Session = Depends(get_db), therapist: Therapist = Depends(get_current_therapist)):
+    note = get_own_note(db, therapist, note_id)
+    note.note_text = body.note_text
+    db.commit()
+    db.refresh(note)
+    return note
+
+
+@router.delete("/notes/{note_id}", status_code=204, response_class=Response)
+def delete_note(note_id: int, db: Session = Depends(get_db), therapist: Therapist = Depends(get_current_therapist)):
+    db.delete(get_own_note(db, therapist, note_id))
+    db.commit()
+    return Response(status_code=204)
