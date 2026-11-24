@@ -32,7 +32,7 @@
 - [ ] Protect `main`: require PRs, block force pushes
 - [ ] Project board + GitHub Issues for this week, assigned by name
 - [x] Review and merge Phase 2 RAG and Clerk sign-in (PR #3)
-- [ ] Talan: set up the team's Clerk app + 2 demo users ("Clerk setup" in `docs/SETUP.md`); set **Access mode → Invite-only** so strangers can't sign up; share keys in team chat
+- [x] Talan: set up the team's Clerk app + 2 demo users ("Clerk setup" in `docs/SETUP.md`); set **Access mode → Invite-only** so strangers can't sign up; share keys in team chat
 - [ ] Decide whether the patient interface is in scope (see Stretch below)
 - [ ] Decide where the final demo runs: on a laptop (simplest; recommended) or hosted online (adds Week 6–7 work for Joseph)
 

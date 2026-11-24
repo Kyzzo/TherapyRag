@@ -1,8 +1,12 @@
 """
-"Ask about this patient", the main RAG feature, plus chat history and the AI overview.
+"Ask about this patient", the main RAG feature, plus chat history, the AI overview, and session summaries.
 Read `ask_about_patient` top to bottom. It follows the RAG workflow step by step.
+
+Every AI answer and summary is saved to the ai_outputs table with the prompt version and model that
+produced it. Summaries are read back from there (GET), so they aren't regenerated on every page load.
 """
 
+import json
 from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -11,15 +15,29 @@ from sqlalchemy.orm import Session
 
 from app.audit import log_action
 from app.database import get_db
-from app.llm.answer import answer_question
+from app.llm.answer import Answer, answer_question
+from app.llm.citations import AIFormatError, Claim
 from app.llm.prompts import AI_SUMMARY_LABEL
-from app.llm.summary import OVERVIEW_SEARCH_QUERY, generate_patient_overview
-from app.models import ChatConversation, ChatMessage, MessageSource, Therapist
-from app.rag.retrieve import find_relevant_chunks
-from app.schemas import ChatIn, ChatOut, ConversationOut, MessageOut, OverviewOut, SourceOut
+from app.llm.summary import Summary, generate_patient_overview, generate_session_summary
+from app.models import AIOutput, ChatConversation, ChatMessage, MessageSource, Therapist, TherapySession
+from app.rag.retrieve import find_relevant_chunks, get_overview_chunks, get_session_chunks
+from app.schemas import (
+    ChatIn,
+    ChatOut,
+    ClaimOut,
+    ConversationOut,
+    EvidenceOut,
+    MessageOut,
+    OverviewOut,
+    SectionOut,
+    SessionSummaryOut,
+    SourceOut,
+)
 from app.security import get_current_therapist, require_patient_access
 
 router = APIRouter(tags=["AI Chat"])
+
+AI_FORMAT_ERROR = "The AI returned an unreadable answer. Please try again."
 
 
 def chunks_to_sources(chunks: list[dict]) -> list[SourceOut]:
@@ -37,6 +55,76 @@ def chunks_to_sources(chunks: list[dict]) -> list[SourceOut]:
         for number, chunk in enumerate(chunks, start=1)
     ]
 
+
+def claim_to_out(claim: Claim) -> ClaimOut:
+    return ClaimOut(
+        text=claim.text,
+        sources=claim.sources,
+        evidence=[EvidenceOut(source=e.source, quote=e.quote) for e in claim.evidence],
+    )
+
+
+def save_output(
+    db: Session,
+    *,
+    kind: str,
+    result: Answer | Summary,
+    sources: list[SourceOut],
+    patient_id: int,
+    therapist_id: int,
+    session_id: int | None = None,
+    message_id: int | None = None,
+) -> AIOutput:
+    row = AIOutput(
+        kind=kind,
+        patient_id=patient_id,
+        session_id=session_id,
+        message_id=message_id,
+        therapist_id=therapist_id,
+        status=getattr(result, "status", None),
+        text=result.text,
+        content=result.model_dump_json(),
+        sources=json.dumps([s.model_dump() for s in sources]),
+        prompt_version=result.prompt_version,
+        model=result.model,
+        removed_claims=result.removed_claims,
+    )
+    db.add(row)
+    return row
+
+
+def summary_from_row(row: AIOutput) -> OverviewOut:
+    """Turns a saved summary back into the API shape (the same shape POST returns)."""
+    summary = Summary.model_validate_json(row.content)
+    return OverviewOut(
+        summary=summary.text,
+        label=AI_SUMMARY_LABEL,
+        sections=[
+            SectionOut(key=section.key, title=section.title, claims=[claim_to_out(c) for c in section.claims])
+            for section in summary.sections
+        ],
+        sources=[SourceOut(**s) for s in json.loads(row.sources)],
+        generated_at=row.created_at,
+        prompt_version=row.prompt_version,
+        model=row.model,
+    )
+
+
+def latest_output(db: Session, kind: str, patient_id: int, session_id: int | None = None) -> AIOutput | None:
+    query = select(AIOutput).where(AIOutput.kind == kind, AIOutput.patient_id == patient_id)
+    if session_id is not None:
+        query = query.where(AIOutput.session_id == session_id)
+    return db.scalars(query.order_by(AIOutput.output_id.desc()).limit(1)).first()
+
+
+def get_patient_session(db: Session, patient_id: int, session_id: int) -> TherapySession:
+    session = db.get(TherapySession, session_id)
+    if session is None or session.patient_id != patient_id:
+        raise HTTPException(status_code=404, detail="Session not found.")
+    return session
+
+
+# ---------- Ask about this patient ----------
 
 @router.post("/patients/{patient_id}/chat", response_model=ChatOut)
 def ask_about_patient(
@@ -64,15 +152,26 @@ def ask_about_patient(
         db.add(conversation)
         db.flush()  # gives the conversation its ID
 
-    # Step 3: Find the most relevant chunks (filtered to THIS patient only)
-    chunks = find_relevant_chunks(body.question, patient_id)
+    # Step 3: Find the most relevant chunks (THIS patient only, above the relevance floor,
+    # and inside a date window if one was given)
+    chunks = find_relevant_chunks(
+        body.question,
+        patient_id,
+        date_from=body.date_from,
+        date_to=body.date_to,
+        last_sessions=body.last_sessions,
+    )
 
-    # Step 4: Ask the AI to answer using only those chunks
-    answer = answer_question(body.question, chunks)
+    # Step 4: Ask the AI to answer using only those chunks.
+    # answer_question also removes any claim whose citations can't be verified against these chunks.
+    try:
+        answer = answer_question(body.question, chunks)
+    except AIFormatError:
+        raise HTTPException(status_code=502, detail=AI_FORMAT_ERROR)
 
-    # Step 5: Save the question, the answer, and which sources were used
+    # Step 5: Save the question, the answer, which sources were used, and the full AI output
     db.add(ChatMessage(conversation_id=conversation.conversation_id, sender_type="therapist", message_text=body.question))
-    ai_message = ChatMessage(conversation_id=conversation.conversation_id, sender_type="ai", message_text=answer)
+    ai_message = ChatMessage(conversation_id=conversation.conversation_id, sender_type="ai", message_text=answer.text)
     db.add(ai_message)
     db.flush()
     for chunk in chunks:
@@ -83,12 +182,28 @@ def ask_about_patient(
             chunk_id=chunk["chunk_id"],
             relevance_score=chunk["score"],
         ))
+    sources = chunks_to_sources(chunks)
+    save_output(
+        db, kind="answer", result=answer, sources=sources,
+        patient_id=patient_id, therapist_id=therapist.therapist_id, message_id=ai_message.message_id,
+    )
     conversation.updated_at = datetime.now(timezone.utc)
     db.commit()
 
     # Step 6: Send the answer + sources back to the frontend
-    return ChatOut(conversation_id=conversation.conversation_id, answer=answer, sources=chunks_to_sources(chunks))
+    return ChatOut(
+        conversation_id=conversation.conversation_id,
+        status=answer.status,
+        answer=answer.text,
+        claims=[claim_to_out(claim) for claim in answer.claims],
+        missing_info=answer.missing_info,
+        suggested_followups=answer.suggested_followups,
+        sources=sources,
+        prompt_version=answer.prompt_version,
+    )
 
+
+# ---------- Patient overview ----------
 
 @router.post("/patients/{patient_id}/overview", response_model=OverviewOut)
 def generate_overview(
@@ -97,11 +212,94 @@ def generate_overview(
     db: Session = Depends(get_db),
     therapist: Therapist = Depends(get_current_therapist),
 ):
+    """Generates a NEW overview, saves it, and returns it."""
     require_patient_access(db, therapist.therapist_id, patient_id)
     log_action(db, therapist.therapist_id, patient_id, "generate_overview", request)
-    chunks = find_relevant_chunks(OVERVIEW_SEARCH_QUERY, patient_id, limit=15)
-    return OverviewOut(summary=generate_patient_overview(chunks), label=AI_SUMMARY_LABEL, sources=chunks_to_sources(chunks))
+    chunks = get_overview_chunks(patient_id)  # a broad, date-ordered set, not one similarity search
+    try:
+        summary = generate_patient_overview(chunks)
+    except AIFormatError:
+        raise HTTPException(status_code=502, detail=AI_FORMAT_ERROR)
+    row = save_output(
+        db, kind="overview", result=summary, sources=chunks_to_sources(chunks),
+        patient_id=patient_id, therapist_id=therapist.therapist_id,
+    )
+    db.commit()
+    db.refresh(row)
+    return summary_from_row(row)
 
+
+@router.get("/patients/{patient_id}/overview", response_model=OverviewOut)
+def get_overview(patient_id: int, db: Session = Depends(get_db), therapist: Therapist = Depends(get_current_therapist)):
+    """The most recently saved overview. 404 if none has been generated yet."""
+    require_patient_access(db, therapist.therapist_id, patient_id)
+    row = latest_output(db, "overview", patient_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="No overview generated yet.")
+    return summary_from_row(row)
+
+
+# ---------- Session summaries ----------
+
+@router.post("/patients/{patient_id}/sessions/{session_id}/summary", response_model=OverviewOut)
+def summarize_session(
+    patient_id: int,
+    session_id: int,
+    request: Request,
+    db: Session = Depends(get_db),
+    therapist: Therapist = Depends(get_current_therapist),
+):
+    """Generates a NEW summary of one session, saves it, and returns it."""
+    require_patient_access(db, therapist.therapist_id, patient_id)
+    get_patient_session(db, patient_id, session_id)
+    log_action(db, therapist.therapist_id, patient_id, "generate_session_summary", request)
+
+    chunks = get_session_chunks(patient_id, session_id)  # this session's documents only
+    try:
+        summary = generate_session_summary(chunks)
+    except AIFormatError:
+        raise HTTPException(status_code=502, detail=AI_FORMAT_ERROR)
+    # Saved in ai_outputs, not sessions.summary: that column is the therapist's own summary.
+    row = save_output(
+        db, kind="session_summary", result=summary, sources=chunks_to_sources(chunks),
+        patient_id=patient_id, therapist_id=therapist.therapist_id, session_id=session_id,
+    )
+    db.commit()
+    db.refresh(row)
+    return summary_from_row(row)
+
+
+@router.get("/patients/{patient_id}/sessions/{session_id}/summary", response_model=OverviewOut)
+def get_session_summary(
+    patient_id: int, session_id: int, db: Session = Depends(get_db), therapist: Therapist = Depends(get_current_therapist)
+):
+    """The most recently saved summary of one session. 404 if none has been generated yet."""
+    require_patient_access(db, therapist.therapist_id, patient_id)
+    get_patient_session(db, patient_id, session_id)
+    row = latest_output(db, "session_summary", patient_id, session_id)
+    if row is None:
+        raise HTTPException(status_code=404, detail="No summary generated for this session yet.")
+    return summary_from_row(row)
+
+
+@router.get("/patients/{patient_id}/session-summaries", response_model=list[SessionSummaryOut])
+def list_session_summaries(
+    patient_id: int, db: Session = Depends(get_db), therapist: Therapist = Depends(get_current_therapist)
+):
+    """The latest saved summary for every session that has one (for the session timeline)."""
+    require_patient_access(db, therapist.therapist_id, patient_id)
+    rows = db.scalars(
+        select(AIOutput)
+        .where(AIOutput.kind == "session_summary", AIOutput.patient_id == patient_id)
+        .order_by(AIOutput.output_id.desc())
+    ).all()
+    latest: dict[int, AIOutput] = {}
+    for row in rows:  # newest first, so the first row seen per session is its latest
+        latest.setdefault(row.session_id, row)
+    return [SessionSummaryOut(session_id=sid, summary=summary_from_row(row)) for sid, row in latest.items()]
+
+
+# ---------- Chat history ----------
 
 @router.get("/patients/{patient_id}/conversations", response_model=list[ConversationOut])
 def list_conversations(patient_id: int, db: Session = Depends(get_db), therapist: Therapist = Depends(get_current_therapist)):
