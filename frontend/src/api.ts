@@ -157,6 +157,13 @@ export const getPatient = (id: number) => getJson<Patient>(`/patients/${id}`);
 
 export const createPatient = (patient: CreatePatientInput) =>
   postJson<Patient>("/patients", patient);
+
+export const getCurrentTherapist = () => getJson<{ role: string }>("/auth/me");
+
+export async function deletePatient(patientId: number): Promise<void> {
+  await request(`/patients/${patientId}`, { method: "DELETE" });
+}
+
 export const getSessions = (id: number) =>
   getJson<TherapySession[]>(`/patients/${id}/sessions`);
 export const getDiagnoses = (id: number) =>
