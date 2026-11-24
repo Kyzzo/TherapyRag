@@ -17,7 +17,10 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "127.0.0.1:5432:5432"  # this machine only, never the network
+      # This machine only, never the network. Both loopback addresses: on Windows "localhost" tries IPv6 (::1)
+      # first, and with only 127.0.0.1 bound, database connections to "localhost" stalled for 30+ seconds.
+      - "127.0.0.1:5432:5432"
+      - "[::1]:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -31,6 +34,7 @@ services:
     image: qdrant/qdrant@sha256:75eab8c4ba42096724fdcfde8b4de0b5713d529dde32f285a1f86fdcb2c9e50c  # v1.18.2
     ports:
       - "127.0.0.1:6333:6333"
+      - "[::1]:6333:6333"
     volumes:
       - qdrant_data:/qdrant/storage
     restart: unless-stopped
@@ -46,7 +50,9 @@ services:
       RUSTFS_CONSOLE_ENABLE: "true"
     ports:
       - "127.0.0.1:9000:9000"
+      - "[::1]:9000:9000"
       - "127.0.0.1:9001:9001"
+      - "[::1]:9001:9001"
     volumes:
       - rustfs_data:/data
     restart: unless-stopped
