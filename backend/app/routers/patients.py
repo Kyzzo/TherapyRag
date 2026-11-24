@@ -1,6 +1,6 @@
 """Patient list, profile info, session timeline, diagnoses."""
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -9,6 +9,9 @@ from app.database import get_db
 from app.models import Diagnosis, Patient, Therapist, TherapistPatientAccess, TherapySession
 from app.schemas import DiagnosisOut, PatientOut, PatientIn, SessionOut
 from app.security import get_current_therapist, require_patient_access
+from app.patient_deletion import delete_patient_rows
+from app.rag.vector_store import delete_patient_chunks
+from app.storage import delete_patient_files
 
 router = APIRouter(tags=["Patients"])
 
@@ -20,6 +23,7 @@ def list_my_patients(db: Session = Depends(get_db), therapist: Therapist = Depen
         select(Patient)
         .join(TherapistPatientAccess, TherapistPatientAccess.patient_id == Patient.patient_id)
         .where(
+            Patient.status != "Deleting",
             TherapistPatientAccess.therapist_id == therapist.therapist_id,
             TherapistPatientAccess.ended_at.is_(None),
         )
@@ -67,6 +71,39 @@ def create_patient(
     )
 
     return patient
+
+@router.delete("/patients/{patient_id}", status_code=204, response_class=Response)
+def delete_patient(
+    patient_id: int,
+    db: Session = Depends(get_db),
+    therapist: Therapist = Depends(get_current_therapist),
+):
+    if therapist.role != "admin":
+        raise HTTPException(status_code=403, detail="Admin access required.")
+    
+    patient = db.scalar(
+        select(Patient)
+        .where(Patient.patient_id == patient_id)
+        .with_for_update()
+    )
+
+    if patient is None:
+        raise HTTPException(status_code=404, detail="Patient not found.")
+
+    # record cleanup is underway
+    patient.status = "Deleting"
+    db.commit()
+
+    try:
+        delete_patient_files(patient_id)
+        delete_patient_chunks(patient_id)
+        delete_patient_rows(db, patient_id)
+        db.commit()
+    except Exception:
+        db.rollback()
+        raise
+
+    return Response(status_code=204)
 
 @router.get("/patients/{patient_id}", response_model=PatientOut)
 def get_patient(

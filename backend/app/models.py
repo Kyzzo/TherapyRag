@@ -205,8 +205,8 @@ class AISetting(Base):
     __tablename__ = "ai_settings"
 
     setting_id: Mapped[int] = mapped_column(primary_key=True)
-    provider: Mapped[str] = mapped_column(String(30), default="openai")  # "openai" or "openai_compatible"
-    base_url: Mapped[str | None] = mapped_column(String(300))  # for openai_compatible, e.g. http://localhost:11434/v1
+    provider: Mapped[str] = mapped_column(String(30), default="litellm")  # "litellm" or "openai_compatible" (see app/llm/settings.py)
+    base_url: Mapped[str | None] = mapped_column(String(300))  # server address, e.g. http://localhost:1234/v1 (LM Studio)
     answer_model: Mapped[str] = mapped_column(String(100))
     summary_model: Mapped[str] = mapped_column(String(100))
     judge_model: Mapped[str | None] = mapped_column(String(100))  # empty = same as answer_model

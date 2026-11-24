@@ -21,7 +21,7 @@ pypdf                   # read PDFs
 python-docx             # read Word files
 
 # AI
-openai
+litellm                 # one interface to any AI provider (OpenAI, Anthropic, Gemini, Ollama, ...)
 
 # Testing
 pytest

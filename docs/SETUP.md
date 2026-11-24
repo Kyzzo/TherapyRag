@@ -105,3 +105,4 @@ Local models are free and keep patient text on your machine, but small ones foll
 - **Seeded before Oct 13?** The database tables changed. Run `docker compose down -v`, then steps 8–9 again.
 - **`.env` made before Oct 13?** It has no Clerk lines, so step 7's `sed` does nothing. Add them first: `printf 'VITE_CLERK_PUBLISHABLE_KEY=\nCLERK_SECRET_KEY=\n' >> .env`
 - **`No module named ...`:** the venv isn't active. Repeat step 3's `source` line.
+- **Using a different AI model:** set `LLM_MODEL` (summaries) and `LLM_ANSWER_MODEL` (Q&A) in `.env`, and fill in that provider's key, e.g. `LLM_MODEL=anthropic/claude-sonnet-4-5` with `ANTHROPIC_API_KEY=...`. Restart the backend afterward. Model names: https://docs.litellm.ai/docs/providers. Before switching for real, run `python evaluation/run_llm_checks.py` on the new model and compare the scores. Old `.env` files with `OPENAI_MODEL` still work.

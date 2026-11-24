@@ -15,6 +15,7 @@ from app.audit import log_action
 from app.database import get_db
 from app.llm.client import ask_llm_json
 from app.llm.settings import (
+    HOSTED,
     PROVIDERS,
     EncryptionKeyMissing,
     LLMSettings,
@@ -104,12 +105,12 @@ def settings_out(row: AISetting | None) -> AISettingsOut:
         return AISettingsOut(
             source="env", provider=env.provider, base_url=env.base_url, answer_model=env.answer_model,
             summary_model=env.summary_model, judge_model=env.judge_model, judge_live=False,
-            api_key_hint="from .env" if env.api_key else None,
+            api_key_hint="provider key from .env" if env.provider in HOSTED else None,
         )
     return AISettingsOut(
         source="saved", provider=row.provider, base_url=row.base_url, answer_model=row.answer_model,
         summary_model=row.summary_model, judge_model=row.judge_model or row.answer_model, judge_live=row.judge_live,
-        api_key_hint=key_hint(row.api_key_encrypted) or ("from .env" if row.provider == "openai" else None),
+        api_key_hint=key_hint(row.api_key_encrypted) or ("provider key from .env" if row.provider in HOSTED else None),
         updated_at=row.updated_at,
     )
 
@@ -165,7 +166,7 @@ def save_ai_settings(
 def test_ai_settings(body: AISettingsIn, db: Session = Depends(get_db), admin: Therapist = Depends(require_admin)):
     """
     Tries the settings in the form (before saving) with one tiny request to the ANSWER model.
-    A blank key uses the saved key (or .env's for OpenAI). No patient data is sent.
+    A blank key uses the saved key, else the provider's key from .env. No patient data is sent.
     """
     validate_settings(body)
     saved = db.get(AISetting, 1)
@@ -176,9 +177,7 @@ def test_ai_settings(body: AISettingsIn, db: Session = Depends(get_db), admin: T
     elif saved is not None:
         api_key = settings_from_row(saved).api_key
     else:
-        api_key = env_settings().api_key
-    if api_key is None and body.provider == "openai":
-        api_key = env_settings().api_key
+        api_key = None  # LiteLLM uses the provider's key from .env
     llm = LLMSettings(
         provider=body.provider, answer_model=body.answer_model.strip(), summary_model=body.summary_model.strip(),
         judge_model=(body.judge_model or body.answer_model).strip(), api_key=api_key, base_url=(body.base_url or "").strip() or None,

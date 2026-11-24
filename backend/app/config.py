@@ -20,18 +20,22 @@ S3_BUCKET = os.getenv("S3_BUCKET", "therarag-documents")
 CLERK_PUBLISHABLE_KEY = os.getenv("VITE_CLERK_PUBLISHABLE_KEY", "")
 CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY", "")
 
-# The OpenAI SDK reads OPENAI_API_KEY from the environment by itself.
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")  # summaries and anything else
+# Any provider LiteLLM supports. The model name picks the provider ("gpt-4o-mini", "anthropic/claude-sonnet-4-5",
+# "gemini/gemini-2.5-flash", "ollama/llama3.1"); LiteLLM reads that provider's key from .env by itself.
+# The old OPENAI_* names still work so existing .env files don't break.
+LLM_MODEL = os.getenv("LLM_MODEL") or os.getenv("OPENAI_MODEL") or "gpt-4o-mini"  # summaries and anything else
 # Q&A uses a stronger model: in live checks gpt-4o-mini missed conflicts between records.
-OPENAI_ANSWER_MODEL = os.getenv("OPENAI_ANSWER_MODEL", "gpt-4o")
-OPENAI_JUDGE_MODEL = os.getenv("OPENAI_JUDGE_MODEL", "")  # citation judge; empty = same as the answer model
+LLM_ANSWER_MODEL = os.getenv("LLM_ANSWER_MODEL") or os.getenv("OPENAI_ANSWER_MODEL") or "gpt-4o"
+# Citation judge (app/llm/judge.py); empty = same as the answer model. A different model is a more independent check.
+LLM_JUDGE_MODEL = os.getenv("LLM_JUDGE_MODEL") or os.getenv("OPENAI_JUDGE_MODEL") or ""
+# Only for self-hosted or proxy servers (e.g. Ollama on another machine). Leave empty for normal providers.
+LLM_API_BASE = os.getenv("LLM_API_BASE") or None
 
-# Default AI provider, used until an admin saves AI settings in the app (Admin page -> AI model).
-#   openai             -> api.openai.com with OPENAI_API_KEY
-#   openai_compatible  -> any server that speaks the OpenAI API, e.g. a local model:
-#                         Ollama http://localhost:11434/v1, LM Studio http://localhost:1234/v1
-LLM_PROVIDER = os.getenv("LLM_PROVIDER", "openai")
-LLM_BASE_URL = os.getenv("LLM_BASE_URL", "")
+# Everything above is a DEFAULT: an admin can change provider, models, and key in the app (Admin page -> AI model).
+#   litellm            -> any LiteLLM model name (see above); the provider's key comes from .env
+#   openai_compatible  -> a server that speaks the OpenAI API at LLM_API_BASE, e.g. LM Studio
+#                         http://localhost:1234/v1 or Ollama http://localhost:11434/v1
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "litellm")
 
 # Encrypts API keys that admins save in the app. Generate one with:
 #   python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"

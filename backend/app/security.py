@@ -22,7 +22,7 @@ from sqlalchemy.orm import Session
 
 from app import config
 from app.database import get_db
-from app.models import Invitation, Therapist, TherapistPatientAccess
+from app.models import Invitation, Patient, Therapist, TherapistPatientAccess
 
 # Tells FastAPI to read the token from the "Authorization: Bearer <token>" header.
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -154,7 +154,10 @@ def require_patient_access(db: Session, therapist_id: int, patient_id: int) -> N
     Call this at the top of EVERY endpoint that touches patient data.
     """
     access = db.scalar(
-        select(TherapistPatientAccess).where(
+        select(TherapistPatientAccess).join(
+            Patient, Patient.patient_id == TherapistPatientAccess.patient_id
+        ).where(
+            Patient.status != "Deleting",
             TherapistPatientAccess.therapist_id == therapist_id,
             TherapistPatientAccess.patient_id == patient_id,
             TherapistPatientAccess.ended_at.is_(None),

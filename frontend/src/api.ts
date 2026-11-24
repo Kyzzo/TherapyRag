@@ -46,7 +46,25 @@ export type Source = {
   relevance_score: number;
   preview: string;
 };
-export type AnswerStatus = "answered" | "partial" | "insufficient_evidence" | "out_of_scope";
+
+export type Conversation = {
+  conversation_id: number;
+  title: string;
+  updated_at: string;
+};
+
+export type Message = {
+  message_id: number;
+  sender_type: "therapist" | "ai";
+  message_text: string;
+  created_at: string;
+};
+
+export type AnswerStatus =
+  | "answered"
+  | "partial"
+  | "insufficient_evidence"
+  | "out_of_scope";
 // One citation: the source number ([1], [2]...) and the exact words it was taken from (checked by the backend).
 export type Evidence = { source: number; quote: string };
 export type Claim = { text: string; sources: number[]; evidence: Evidence[] };
@@ -91,7 +109,8 @@ export type Invitation = {
   revoked_at: string | null;
 };
 export type TherapistAdmin = { therapist_id: number; name: string; email: string; role: string; signed_in: boolean };
-export type AIProvider = "openai" | "openai_compatible";
+// "litellm" = any LiteLLM model name (gpt-4o, anthropic/claude-sonnet-4-5, ...); "openai" is the older name for it
+export type AIProvider = "litellm" | "openai_compatible" | "openai";
 export type AISettings = {
   source: "saved" | "env"; // "env" = nothing saved yet, these are the .env defaults
   provider: AIProvider;
@@ -183,6 +202,13 @@ export const getPatient = (id: number) => getJson<Patient>(`/patients/${id}`);
 
 export const createPatient = (patient: CreatePatientInput) =>
   postJson<Patient>("/patients", patient);
+
+export const getCurrentTherapist = () => getJson<{ role: string }>("/auth/me");
+
+export async function deletePatient(patientId: number): Promise<void> {
+  await request(`/patients/${patientId}`, { method: "DELETE" });
+}
+
 export const getSessions = (id: number) =>
   getJson<TherapySession[]>(`/patients/${id}/sessions`);
 export const getDiagnoses = (id: number) =>
@@ -205,6 +231,14 @@ export const askQuestion = (
     conversation_id: conversationId,
   });
 
+// get the patient's saved conversation list
+export const getConversations = (patientId: number) =>
+  getJson<Conversation[]>(`/patients/${patientId}/conversations`);
+
+// get messages from selected conversation
+export const getConversationMessages = (conversationId: number) =>
+  getJson<Message[]>(`/conversations/${conversationId}/messages`);
+
 // POST makes a NEW overview/summary (an AI call); GET returns the last saved one (404 if there isn't one).
 export const generateOverview = (id: number) =>
   postJson<Overview>(`/patients/${id}/overview`, {});
@@ -212,7 +246,10 @@ export const getSavedOverview = (id: number) =>
   getJsonOrNull<Overview>(`/patients/${id}/overview`);
 
 export const generateSessionSummary = (patientId: number, sessionId: number) =>
-  postJson<Overview>(`/patients/${patientId}/sessions/${sessionId}/summary`, {});
+  postJson<Overview>(
+    `/patients/${patientId}/sessions/${sessionId}/summary`,
+    {}
+  );
 export const getSessionSummaries = (patientId: number) =>
   getJson<SessionSummary[]>(`/patients/${patientId}/session-summaries`);
 

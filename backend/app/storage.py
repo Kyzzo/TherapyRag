@@ -32,3 +32,11 @@ def save_file(key: str, data: bytes) -> None:
 
 def load_file(key: str) -> bytes:
     return s3.get_object(Bucket=config.S3_BUCKET, Key=key)["Body"].read()
+
+def delete_patient_files(patient_id: int) -> None:
+    prefix = f"patients/{patient_id}/"
+    paginator = s3.get_paginator("list_objects_v2")
+
+    for page in paginator.paginate(Bucket=config.S3_BUCKET, Prefix=prefix):
+        for item in page.get("Contents", []):
+            s3.delete_object(Bucket=config.S3_BUCKET, Key=item["Key"])

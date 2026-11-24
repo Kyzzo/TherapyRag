@@ -168,7 +168,7 @@ const PRESETS = [
 
 function toForm(settings: AISettings): AISettingsInput {
   return {
-    provider: settings.provider,
+    provider: settings.provider === "openai" ? "litellm" : settings.provider, // older name, same thing
     base_url: settings.base_url,
     answer_model: settings.answer_model,
     summary_model: settings.summary_model,
@@ -217,9 +217,15 @@ function AISettingsSection() {
         <div className="sm:col-span-2">
           <label className={label} htmlFor="provider">Provider</label>
           <select id="provider" className={input} value={form.provider} onChange={(e) => set({ provider: e.target.value as AISettingsInput["provider"] })}>
-            <option value="openai">OpenAI</option>
+            <option value="litellm">Hosted provider: OpenAI, Anthropic, Gemini, Groq, …</option>
             <option value="openai_compatible">Local model or other OpenAI-compatible server</option>
           </select>
+          {!local && (
+            <p className="mt-1 text-xs text-slate-500">
+              The model name picks the provider: <code>gpt-4o</code>, <code>anthropic/claude-sonnet-4-5</code>,{" "}
+              <code>gemini/gemini-2.5-flash</code>. Without a key here, the provider&apos;s key from the server&apos;s .env is used.
+            </p>
+          )}
         </div>
 
         {local && (
@@ -239,7 +245,7 @@ function AISettingsSection() {
 
         <div>
           <label className={label} htmlFor="answer-model">Model for answers</label>
-          <input id="answer-model" className={input} value={form.answer_model} onChange={(e) => set({ answer_model: e.target.value })} placeholder={local ? "llama3.1" : "gpt-4o"} />
+          <input id="answer-model" className={input} value={form.answer_model} onChange={(e) => set({ answer_model: e.target.value })} placeholder={local ? "llama3.1" : "gpt-4o or anthropic/claude-sonnet-4-5"} />
         </div>
         <div>
           <label className={label} htmlFor="summary-model">Model for summaries</label>
@@ -255,12 +261,12 @@ function AISettingsSection() {
             className={input}
             value={form.api_key ?? ""}
             onChange={(e) => set({ api_key: e.target.value, clear_api_key: false })}
-            placeholder={saved.data.api_key_hint ? `Current: ${saved.data.api_key_hint} (leave blank to keep it)` : local ? "Usually not needed for a local model" : "sk-…"}
+            placeholder={saved.data.api_key_hint ? `Current: ${saved.data.api_key_hint} (leave blank to keep it)` : local ? "Usually not needed for a local model" : "The provider's API key"}
           />
           {saved.data.source === "saved" && saved.data.api_key_hint?.startsWith("…") && (
             <label className="mt-1 flex items-center gap-2 text-xs text-slate-600">
               <input type="checkbox" checked={form.clear_api_key} onChange={(e) => set({ clear_api_key: e.target.checked, api_key: "" })} />
-              Remove the saved key{form.provider === "openai" ? " (use the server's key from .env instead)" : ""}
+              Remove the saved key{local ? "" : " (use the provider's key from the server's .env instead)"}
             </label>
           )}
           <p className="mt-1 text-xs text-slate-500">Stored encrypted. It's never shown again, only its last 4 characters.</p>

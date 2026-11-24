@@ -106,7 +106,7 @@ def test_before_saving_settings_show_env_defaults(setup):
     client, *_ = setup
     shown = client.get("/admin/ai-settings").json()
     assert shown["source"] == "env"
-    assert shown["answer_model"] == config.OPENAI_ANSWER_MODEL
+    assert shown["answer_model"] == config.LLM_ANSWER_MODEL
 
 
 def test_saved_key_is_encrypted_never_returned_and_used(setup):
@@ -135,11 +135,13 @@ def test_blank_key_keeps_saved_key_and_clear_removes_it(setup):
     assert load_llm_settings(db).api_key is None  # local servers often need no key
 
 
-def test_openai_without_saved_key_falls_back_to_env_key(setup, monkeypatch):
+def test_hosted_provider_without_saved_key_uses_the_env_key(setup):
+    """No saved key -> api_key None, so LiteLLM reads the provider's key (OPENAI_API_KEY, ANTHROPIC_API_KEY...) from .env."""
     client, db, *_ = setup
-    monkeypatch.setenv("OPENAI_API_KEY", "sk-from-env")
-    client.put("/admin/ai-settings", json={"provider": "openai", "answer_model": "gpt-4o", "summary_model": "gpt-4o-mini"})
-    assert load_llm_settings(db).api_key == "sk-from-env"
+    shown = client.put("/admin/ai-settings", json={"provider": "litellm", "answer_model": "anthropic/claude-sonnet-4-5",
+                                                   "summary_model": "gpt-4o-mini"}).json()
+    assert load_llm_settings(db).api_key is None
+    assert shown["api_key_hint"] == "provider key from .env"
 
 
 def test_saving_a_key_without_encryption_key_is_refused(setup, monkeypatch):

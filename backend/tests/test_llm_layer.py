@@ -2,9 +2,8 @@
 
 import json
 
-import httpx
 import pytest
-from openai import BadRequestError
+from litellm.exceptions import BadRequestError
 
 from app import config
 from app.llm import citations, client
@@ -40,42 +39,57 @@ def fake_ai(monkeypatch, handler):
     return calls
 
 
-# ---------- Choosing the model ----------
+# ---------- Choosing the model (LiteLLM does the calling) ----------
 
-def test_each_purpose_uses_its_own_model_on_the_configured_server():
-    for purpose, name in [("answer", "llama3.1"), ("summary", "llama3.2"), ("judge", "qwen2.5")]:
-        model = client._model_for(LOCAL, purpose)
-        assert model.model == name
-        assert str(model.client.base_url).startswith("http://localhost:11434/v1")
+def fake_litellm(monkeypatch, reject_json_mode=False):
+    """Replaces litellm.completion; records every request."""
+    sent = []
+
+    def completion(**kwargs):
+        sent.append(kwargs)
+        if reject_json_mode and "response_format" in kwargs:
+            raise BadRequestError("response_format is not supported", model=kwargs["model"], llm_provider="openai")
+        message = type("M", (), {"content": '{"ok": true}'})
+        return type("R", (), {"choices": [type("C", (), {"message": message})]})
+
+    monkeypatch.setattr(client.litellm, "completion", completion)
+    return sent
 
 
-def test_openai_provider_uses_openai_servers():
-    model = client._model_for(LLMSettings("openai", "gpt-4o", "gpt-4o-mini", "gpt-4o", api_key="sk-x"), "answer")
-    assert "api.openai.com" in str(model.client.base_url)
+def test_each_purpose_uses_its_own_model_on_the_configured_server(monkeypatch):
+    sent = fake_litellm(monkeypatch)
+    for purpose in ("answer", "summary", "judge"):
+        client.ask_llm_json("system", "user", llm=LOCAL, purpose=purpose)
+    # openai_compatible -> "openai/<name>" so LiteLLM uses the OpenAI API format against base_url
+    assert [r["model"] for r in sent] == ["openai/llama3.1", "openai/llama3.2", "openai/qwen2.5"]
+    assert all(r["api_base"] == "http://localhost:11434/v1" for r in sent)
+
+
+def test_hosted_models_go_to_litellm_unchanged_with_the_saved_key(monkeypatch):
+    sent = fake_litellm(monkeypatch)
+    hosted = LLMSettings("litellm", "anthropic/claude-sonnet-4-5", "gpt-4o-mini", "gpt-4o", api_key="sk-saved")
+    client.ask_llm_json("system", "user", llm=hosted, purpose="answer")
+    assert sent[0]["model"] == "anthropic/claude-sonnet-4-5"
+    assert sent[0]["api_key"] == "sk-saved" and sent[0]["api_base"] is None
+    assert sent[0]["response_format"] == {"type": "json_object"}
+
+
+def test_no_saved_key_lets_litellm_use_the_env_key(monkeypatch):
+    sent = fake_litellm(monkeypatch)
+    client.ask_llm_json("system", "user", llm=LLMSettings("litellm", "gpt-4o", "gpt-4o-mini", "gpt-4o"))
+    assert sent[0]["api_key"] is None  # LiteLLM then reads OPENAI_API_KEY from .env
 
 
 def test_bad_provider_settings_raise_clear_errors():
     with pytest.raises(ValueError, match="base URL"):
-        client._model_for(LLMSettings("openai_compatible", "m", "m", "m"), "answer")
+        client.litellm_model(LLMSettings("openai_compatible", "m", "m", "m"), "answer")
     with pytest.raises(ValueError, match="Unknown AI provider"):
-        client._model_for(LLMSettings("made-up", "m", "m", "m"), "answer")
+        client.litellm_model(LLMSettings("made-up", "m", "m", "m"), "answer")
 
 
 def test_servers_without_json_mode_are_retried_without_it(monkeypatch):
-    model = client.OpenAICompatibleModel("llama3.1", None, "http://localhost:11434/v1")
-    sent = []
-
-    class FakeCompletions:
-        def create(self, **kwargs):
-            sent.append(kwargs)
-            if "response_format" in kwargs:
-                response = httpx.Response(400, request=httpx.Request("POST", "http://localhost"))
-                raise BadRequestError("response_format is not supported", response=response, body=None)
-            message = type("M", (), {"content": '{"ok": true}'})
-            return type("R", (), {"choices": [type("C", (), {"message": message})]})
-
-    monkeypatch.setattr(model, "client", type("Client", (), {"chat": type("Chat", (), {"completions": FakeCompletions()})})())
-    assert model.complete_json("system", "user") == '{"ok": true}'
+    sent = fake_litellm(monkeypatch, reject_json_mode=True)
+    assert client.ask_llm_json("system", "user", llm=LOCAL) == '{"ok": true}'
     assert "response_format" in sent[0] and "response_format" not in sent[1]
 
 

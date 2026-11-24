@@ -4,11 +4,10 @@ read settings or the database themselves (easy to test, easy to swap).
 
 Where settings come from:
   1. the admin's saved settings (ai_settings table), if any
-  2. otherwise .env (see app/config.py: LLM_PROVIDER, LLM_BASE_URL, OPENAI_* )
+  2. otherwise .env (see app/config.py: LLM_MODEL, LLM_ANSWER_MODEL, LLM_JUDGE_MODEL, LLM_API_BASE, LLM_PROVIDER)
 API keys saved in the app are encrypted with SETTINGS_ENCRYPTION_KEY and never sent to the browser.
 """
 
-import os
 from dataclasses import dataclass, replace
 
 from cryptography.fernet import Fernet, InvalidToken
@@ -17,7 +16,11 @@ from sqlalchemy.orm import Session
 from app import config
 from app.models import AISetting
 
-PROVIDERS = ("openai", "openai_compatible")
+# "litellm": any LiteLLM model name ("gpt-4o", "anthropic/claude-sonnet-4-5", "ollama/llama3.1", ...)
+# "openai_compatible": a server speaking the OpenAI API at base_url (LM Studio, llama.cpp, vLLM, Ollama's /v1)
+# "openai": older name for "litellm", still accepted (OpenAI model names work the same way through LiteLLM)
+PROVIDERS = ("litellm", "openai_compatible", "openai")
+HOSTED = ("litellm", "openai")  # providers whose key LiteLLM can read from .env by itself
 
 
 @dataclass(frozen=True)
@@ -36,13 +39,14 @@ class LLMSettings:
 
 
 def env_settings() -> LLMSettings:
+    # api_key None: LiteLLM reads the provider's own key from .env (OPENAI_API_KEY, ANTHROPIC_API_KEY, ...)
     return LLMSettings(
         provider=config.LLM_PROVIDER,
-        answer_model=config.OPENAI_ANSWER_MODEL,
-        summary_model=config.OPENAI_MODEL,
-        judge_model=config.OPENAI_JUDGE_MODEL or config.OPENAI_ANSWER_MODEL,
-        api_key=os.getenv("OPENAI_API_KEY") or None,
-        base_url=config.LLM_BASE_URL or None,
+        answer_model=config.LLM_ANSWER_MODEL,
+        summary_model=config.LLM_MODEL,
+        judge_model=config.LLM_JUDGE_MODEL or config.LLM_ANSWER_MODEL,
+        api_key=None,
+        base_url=config.LLM_API_BASE,
     )
 
 
@@ -55,11 +59,10 @@ def load_llm_settings(db: Session) -> LLMSettings:
 
 
 def settings_from_row(row: AISetting) -> LLMSettings:
-    # No saved key -> use the server's OPENAI_API_KEY (lets an admin change models without re-entering it).
-    # A saved key that can't be decrypted (encryption key changed) also falls back, rather than failing every call.
+    # No saved key -> api_key None, and LiteLLM uses the provider's key from .env (so an admin can change
+    # models without re-entering it). A saved key that can't be decrypted (encryption key changed) falls
+    # back the same way, rather than failing every call.
     api_key = decrypt_key(row.api_key_encrypted) if row.api_key_encrypted else None
-    if api_key is None and row.provider == "openai":
-        api_key = os.getenv("OPENAI_API_KEY") or None
     return LLMSettings(
         provider=row.provider,
         answer_model=row.answer_model,
