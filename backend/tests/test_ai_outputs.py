@@ -128,3 +128,14 @@ def test_answers_are_saved_with_prompt_version_and_message(setup):
     assert row.status == "answered"
     assert row.text == response["answer"]
     assert row.prompt_version == ANSWER_PROMPT_VERSION
+
+
+
+def test_reopened_chat_keeps_each_answers_sources(setup):
+    client, db, patient, *_ = setup
+    answer = client.post(f"/patients/{patient}/chat", json={"question": "Stressors?"}).json()
+    messages = client.get(f"/conversations/{answer['conversation_id']}/messages").json()
+    question, reply = messages
+    assert question["sender_type"] == "therapist" and question["sources"] == []
+    assert reply["sender_type"] == "ai" and reply["sources"] == answer["sources"]
+    assert reply["sources"][0]["file_name"] == "s1.txt"

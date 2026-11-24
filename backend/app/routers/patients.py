@@ -186,7 +186,7 @@ def transfer_patient(
     Hands the patient to another therapist (found by email). The current therapist's access is ENDED,
     not deleted, so the care-team history is kept; their private notes stay private to them.
     """
-    require_patient_access(db, therapist.therapist_id, patient_id)
+    require_patient_access(db, therapist.therapist_id, patient_id, write=True)
     new_therapist = db.scalar(select(Therapist).where(func.lower(Therapist.email) == email.strip().lower()))
     if new_therapist is None or new_therapist.therapist_id == therapist.therapist_id:
         raise HTTPException(status_code=400, detail="Enter the email of another therapist who has an account.")

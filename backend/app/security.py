@@ -149,10 +149,13 @@ def require_admin(therapist: Therapist = Depends(get_current_therapist)) -> Ther
 
 # ---------- Patient access (MOST IMPORTANT CHECK) ----------
 
-def require_patient_access(db: Session, therapist_id: int, patient_id: int) -> None:
+def require_patient_access(db: Session, therapist_id: int, patient_id: int, *, write: bool = False) -> None:
     """
     Stops the request unless this therapist is currently assigned to this patient.
     Call this at the top of EVERY endpoint that touches patient data.
+
+    write=True for actions that change the patient's shared record (uploading records, transferring):
+    therapists with access_level "read_only" may view, ask, and keep private notes, but not those.
     """
     access = db.scalar(
         select(TherapistPatientAccess).join(
@@ -166,3 +169,5 @@ def require_patient_access(db: Session, therapist_id: int, patient_id: int) -> N
     )
     if access is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to this patient.")
+    if write and access.access_level == "read_only":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You have read-only access to this patient.")

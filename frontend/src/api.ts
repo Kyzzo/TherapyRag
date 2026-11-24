@@ -62,6 +62,7 @@ export type Message = {
   sender_type: "therapist" | "ai";
   message_text: string;
   created_at: string;
+  sources: Source[]; // AI answers: the sources their [n] citations point to
 };
 
 export type AnswerStatus =

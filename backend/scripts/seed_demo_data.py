@@ -18,7 +18,8 @@ from datetime import date
 from sqlalchemy import select
 
 from app import storage
-from app.database import Base, SessionLocal, engine
+from app.database import SessionLocal
+from app.migrations import run_migrations
 from app.models import Diagnosis, Document, Patient, Therapist, TherapistPatientAccess, TherapySession
 from app.rag.demo_index import DEMO_FOLDER, load_demo_documents
 from app.rag.ingest import ingest_document
@@ -26,7 +27,7 @@ from app.rag.vector_store import ensure_collection
 
 
 def main() -> None:
-    Base.metadata.create_all(engine)
+    run_migrations()  # create / update the tables
     storage.ensure_bucket()
     ensure_collection()
     db = SessionLocal()

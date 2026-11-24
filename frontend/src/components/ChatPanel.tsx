@@ -43,6 +43,7 @@ export default function ChatPanel({ patientId }: { patientId: number }) {
         history.data.map((message) => ({
           sender: message.sender_type,
           text: message.message_text,
+          sources: message.sources?.length ? message.sources : undefined,
         }))
       );
     }
