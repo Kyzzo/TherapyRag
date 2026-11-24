@@ -20,10 +20,14 @@ S3_BUCKET = os.getenv("S3_BUCKET", "therarag-documents")
 CLERK_PUBLISHABLE_KEY = os.getenv("VITE_CLERK_PUBLISHABLE_KEY", "")
 CLERK_SECRET_KEY = os.getenv("CLERK_SECRET_KEY", "")
 
-# The OpenAI SDK reads OPENAI_API_KEY from the environment by itself.
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")  # summaries and anything else
+# Any provider LiteLLM supports. The model name picks the provider ("gpt-4o-mini", "anthropic/claude-sonnet-4-5",
+# "gemini/gemini-2.5-flash", "ollama/llama3.1"); LiteLLM reads that provider's key from .env by itself.
+# The old OPENAI_* names still work so existing .env files don't break.
+LLM_MODEL = os.getenv("LLM_MODEL") or os.getenv("OPENAI_MODEL") or "gpt-4o-mini"  # summaries and anything else
 # Q&A uses a stronger model: in live checks gpt-4o-mini missed conflicts between records.
-OPENAI_ANSWER_MODEL = os.getenv("OPENAI_ANSWER_MODEL", "gpt-4o")
+LLM_ANSWER_MODEL = os.getenv("LLM_ANSWER_MODEL") or os.getenv("OPENAI_ANSWER_MODEL") or "gpt-4o"
+# Only for self-hosted or proxy servers (e.g. Ollama on another machine). Leave empty for normal providers.
+LLM_API_BASE = os.getenv("LLM_API_BASE") or None
 
 # Chunks scoring below this (cosine similarity) are never sent to the AI.
 # Tuned 2026-11-10 on the demo data: the CORRECT record scored as low as 0.127, while unanswerable

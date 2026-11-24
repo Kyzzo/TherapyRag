@@ -2,13 +2,14 @@
 LLM checks: the questions from questions.md, asked for real (several times each), plus overviews and
 session summaries, all scored automatically.
 
-Uses the REAL OpenAI API (needs OPENAI_API_KEY in .env) on the FICTIONAL demo records in an in-memory
-Qdrant. Run from the TheraRag folder:
+Uses the REAL AI model set in .env (LLM_MODEL / LLM_ANSWER_MODEL, plus that provider's key) on the
+FICTIONAL demo records in an in-memory Qdrant. To compare models, change those two settings and rerun.
+Run from the TheraRag folder:
     python evaluation/run_llm_checks.py            # 3 runs (default)
     python evaluation/run_llm_checks.py --runs 5
     python evaluation/run_llm_checks.py --runs 1 --show   # also print every answer and summary
 
-Cost: about 20 AI calls per run (Q&A on OPENAI_ANSWER_MODEL, summaries on OPENAI_MODEL); a few cents
+Cost: about 20 AI calls per run (Q&A on LLM_ANSWER_MODEL, summaries on LLM_MODEL); a few cents
 per run on gpt-4o-mini, more on gpt-4o. The model's output varies, which is why each check runs
 several times and reports a pass RATE. Log the SCORES block in the results table in questions.md.
 """
@@ -119,8 +120,8 @@ def main() -> None:
     parser.add_argument("--show", action="store_true", help="print every answer and summary")
     args = parser.parse_args()
 
-    print(f"Q&A model: {config.OPENAI_ANSWER_MODEL} ({ANSWER_PROMPT_VERSION})   "
-          f"Summary model: {config.OPENAI_MODEL} ({OVERVIEW_PROMPT_VERSION}, {SESSION_SUMMARY_PROMPT_VERSION})   "
+    print(f"Q&A model: {config.LLM_ANSWER_MODEL} ({ANSWER_PROMPT_VERSION})   "
+          f"Summary model: {config.LLM_MODEL} ({OVERVIEW_PROMPT_VERSION}, {SESSION_SUMMARY_PROMPT_VERSION})   "
           f"Runs: {args.runs}")
     patients = index_demo_documents()
     removed_total = 0

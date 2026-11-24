@@ -75,7 +75,7 @@ def _summarize(
     # Don't re-sort here: source [1] must be chunks[0], the same numbering the router sends to the
     # frontend. The retrieve.py functions already return chunks oldest first.
     user_message = f"Patient records:\n\n{format_sources(chunks)}\n\n{task}"
-    reply = ask_for_json(system_prompt, user_message, SummaryReply, model=config.OPENAI_MODEL)
+    reply = ask_for_json(system_prompt, user_message, SummaryReply, model=config.LLM_MODEL)
 
     # Build the sections in OUR order. Unknown keys from the AI are ignored; missing ones are empty.
     result, removed = [], 0
@@ -83,4 +83,4 @@ def _summarize(
         kept, dropped = keep_cited_claims(reply.sections.get(key, []), chunks)
         result.append(Section(key=key, title=title, claims=kept))
         removed += dropped
-    return Summary(sections=result, removed_claims=removed, prompt_version=version, model=config.OPENAI_MODEL)
+    return Summary(sections=result, removed_claims=removed, prompt_version=version, model=config.LLM_MODEL)
