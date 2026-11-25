@@ -28,4 +28,5 @@ ENV HF_HUB_OFFLINE=1
 
 EXPOSE 8000
 # One worker: the rate limiter and the AI models live in memory per worker.
-CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--proxy-headers"]
+# Port: $PORT when the host sets one (Railway), else 8000. --forwarded-allow-ips: trust the host's proxy for https.
+CMD ["sh", "-c", "exec uvicorn app.main:app --host 0.0.0.0 --port ${PORT:-8000} --proxy-headers --forwarded-allow-ips='*'"]

@@ -23,7 +23,8 @@ from qdrant_client.models import (
 from app import config
 
 # QDRANT_URL is a server address (http://localhost:6333), or ":memory:" for a temporary in-memory database (no Docker)
-client = QdrantClient(location=config.QDRANT_URL)
+# QDRANT_API_KEY: only for Qdrant Cloud (https://...cloud.qdrant.io:6333)
+client = QdrantClient(location=config.QDRANT_URL, api_key=config.QDRANT_API_KEY)
 
 
 def ensure_collection() -> None:

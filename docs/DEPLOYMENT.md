@@ -98,6 +98,44 @@ Also copy the `rustfs_data` volume (original files). Search chunks (`qdrant_data
 
 ---
 
+## C. Live demo: Vercel + Railway + Qdrant Cloud (what is running now)
+
+| Piece | Where | Address |
+|---|---|---|
+| Website | Vercel project `therarag` (folder `frontend/`, uses `frontend/vercel.json`) | https://therarag.vercel.app |
+| API | Railway project `therarag`, service `api` (built from `backend/Dockerfile`) | https://api-production-65283352.up.railway.app |
+| Database | Railway Postgres (private network only, no public address) | |
+| Uploaded files | Railway bucket `therarag-documents` (S3-compatible) | |
+| Search chunks | Qdrant Cloud free cluster, collection `patient_chunks` | |
+
+**Sign-in uses the team's Clerk development keys** (`ALLOW_CLERK_DEV_KEYS=true`): production keys need a domain we own.
+Clerk shows a "Development mode" badge and allows up to 100 users. Same accounts as on the laptops.
+Admins: `demo@therarag.dev`, plus an admin invitation for the project lead's email.
+
+**API variables on Railway** (Railway → `api` → Variables): `APP_ENV=production`, `ALLOW_CLERK_DEV_KEYS=true`, `PORT=8000`,
+`FRONTEND_URL=https://therarag.vercel.app`, `DATABASE_URL=${{Postgres.DATABASE_URL}}` (the backend adds the `+psycopg` driver),
+`S3_ENDPOINT` / `S3_ACCESS_KEY` / `S3_SECRET_KEY` / `S3_BUCKET` / `S3_REGION` as references to the bucket's
+`ENDPOINT` / `ACCESS_KEY_ID` / `SECRET_ACCESS_KEY` / `BUCKET` / `REGION`, `S3_ADDRESSING_STYLE=virtual`,
+`QDRANT_URL` + `QDRANT_API_KEY`, the Clerk keys, `OPENAI_API_KEY`, and its own `SETTINGS_ENCRYPTION_KEY`.
+**Website variables on Vercel** (build time): `VITE_API_URL` (the API address above), `VITE_CLERK_PUBLISHABLE_KEY`.
+
+**Updating** (from the repo root, logged in with `railway login` / `npx vercel login`):
+```bash
+railway up backend --path-as-root --service api      # API: rebuild + redeploy (about 10 min)
+cd frontend && npx vercel deploy --prod                # website (about 1 min)
+```
+The API refuses to start if a production setting is wrong; the reason is in `railway logs --service api`.
+If you change a Railway variable, redeploy: `railway redeploy --service api`.
+
+**Running a script on the server** (e.g. `make_admin`): `railway ssh --service api -- "cd /app && python -m scripts.make_admin someone@example.com"`.
+Needs your SSH key registered once (`railway ssh keys add`). Commands longer than about 3,000 characters get cut off.
+The demo transcripts (`data/demo/`) are not in the API image, so `seed_demo_data` can't run there as-is; the live database is already seeded.
+
+**Free-tier note:** Qdrant Cloud suspends a free cluster after about a week with no requests. Open the site a day before
+the demo; if search fails, resume the cluster at cloud.qdrant.io.
+
+---
+
 ## Settings that matter in production
 
 | Setting | Default | Notes |

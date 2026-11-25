@@ -50,6 +50,26 @@ def test_each_unsafe_production_setting_is_reported(monkeypatch, name, value, ex
     assert len(problems) == 1 and expected in problems[0]
 
 
+def test_clerk_dev_keys_allowed_only_when_asked_for(monkeypatch):
+    for key, good in GOOD.items():
+        monkeypatch.setattr(config, key, good)
+    monkeypatch.setattr(config, "CLERK_PUBLISHABLE_KEY", "pk_test_abc")
+    monkeypatch.setattr(config, "CLERK_SECRET_KEY", "sk_test_abc")
+    assert len(config.problems_for_production()) == 1
+    monkeypatch.setattr(config, "ALLOW_CLERK_DEV_KEYS", True)
+    assert config.problems_for_production() == []
+
+
+@pytest.mark.parametrize("given, expected", [
+    ("postgresql://u:p@postgres.railway.internal:5432/railway", "postgresql+psycopg://u:p@postgres.railway.internal:5432/railway"),
+    ("postgres://u:p@host:5432/db", "postgresql+psycopg://u:p@host:5432/db"),
+    ("postgresql+psycopg://u:p@host:5432/db", "postgresql+psycopg://u:p@host:5432/db"),  # already right
+    ("sqlite://", "sqlite://"),
+])
+def test_host_database_urls_get_the_psycopg_driver(given, expected):
+    assert config._with_psycopg_driver(given) == expected
+
+
 # ---------- Rate limit ----------
 
 def test_ai_requests_are_limited_per_therapist(monkeypatch):

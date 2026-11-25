@@ -6,15 +6,30 @@ from dotenv import load_dotenv
 
 load_dotenv()  # looks for .env in this folder and parent folders
 
-DATABASE_URL = os.getenv("DATABASE_URL", "postgresql+psycopg://therarag:therarag@localhost:5432/therarag")
+
+
+def _with_psycopg_driver(url: str) -> str:
+    """Hosts like Railway give "postgresql://..." (or "postgres://..."); SQLAlchemy needs the driver named."""
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url[len(prefix):]
+    return url
+
+
+DATABASE_URL = _with_psycopg_driver(
+    os.getenv("DATABASE_URL", "postgresql+psycopg://therarag:therarag@localhost:5432/therarag")
+)
 
 QDRANT_URL = os.getenv("QDRANT_URL", "http://localhost:6333")
+QDRANT_API_KEY = os.getenv("QDRANT_API_KEY") or None  # needed for Qdrant Cloud; empty for the local container
 QDRANT_COLLECTION = "patient_chunks"
 
 S3_ENDPOINT = os.getenv("S3_ENDPOINT", "http://localhost:9000")
 S3_ACCESS_KEY = os.getenv("S3_ACCESS_KEY", "therarag")
 S3_SECRET_KEY = os.getenv("S3_SECRET_KEY", "therarag-secret")
 S3_BUCKET = os.getenv("S3_BUCKET", "therarag-documents")
+S3_REGION = os.getenv("S3_REGION") or None  # hosted buckets may need one (e.g. Railway: "auto"); RustFS doesn't
+S3_ADDRESSING_STYLE = os.getenv("S3_ADDRESSING_STYLE", "auto")  # auto | path | virtual
 
 # Sign-in is handled by Clerk. The publishable key is shared with the frontend (Vite reads VITE_* variables).
 CLERK_PUBLISHABLE_KEY = os.getenv("VITE_CLERK_PUBLISHABLE_KEY", "")
@@ -78,6 +93,11 @@ IS_PRODUCTION = APP_ENV == "production"
 # Abuse/cost guard: AI requests (questions, summaries) per therapist per hour. See app/rate_limit.py.
 AI_REQUESTS_PER_HOUR = int(os.getenv("AI_REQUESTS_PER_HOUR", "120"))
 
+# Clerk's production keys (pk_live_) need a domain you own. For a hosted CLASS DEMO on a free address
+# (e.g. *.vercel.app), set this to true to allow development keys on purpose. Clerk then shows a
+# "Development mode" badge and caps the app at 100 users. Every other production check still applies.
+ALLOW_CLERK_DEV_KEYS = os.getenv("ALLOW_CLERK_DEV_KEYS", "false").lower() == "true"
+
 
 def problems_for_production() -> list[str]:
     """Settings that are unsafe for a real deployment (empty list = OK)."""
@@ -88,8 +108,9 @@ def problems_for_production() -> list[str]:
         problems.append("S3_ACCESS_KEY / S3_SECRET_KEY are still the defaults")
     if not CLERK_PUBLISHABLE_KEY or not CLERK_SECRET_KEY:
         problems.append("VITE_CLERK_PUBLISHABLE_KEY and CLERK_SECRET_KEY must be set")
-    elif CLERK_PUBLISHABLE_KEY.startswith("pk_test_") or CLERK_SECRET_KEY.startswith("sk_test_"):
-        problems.append("Clerk keys are development keys (pk_test_/sk_test_): use the production instance's pk_live_/sk_live_")
+    elif (CLERK_PUBLISHABLE_KEY.startswith("pk_test_") or CLERK_SECRET_KEY.startswith("sk_test_")) and not ALLOW_CLERK_DEV_KEYS:
+        problems.append("Clerk keys are development keys (pk_test_/sk_test_): use the production instance's pk_live_/sk_live_ "
+                        "(or, for a demo on a free address, set ALLOW_CLERK_DEV_KEYS=true)")
     if not SETTINGS_ENCRYPTION_KEY:
         problems.append("SETTINGS_ENCRYPTION_KEY must be set")
     if FRONTEND_URL.startswith("http://localhost") or not FRONTEND_URL.startswith("https://"):
