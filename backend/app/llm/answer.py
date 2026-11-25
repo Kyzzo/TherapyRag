@@ -9,9 +9,12 @@ Flow:
        - its quote must really appear in that source's text
        - a claim with no verified citation is removed
      If no claims survive, the answer becomes insufficient evidence.
-  5. Build the text the therapist sees ONLY from the claims that passed the check.
+  5. Disagreements between records (a separate list in the reply) get the same check, must quote at least
+     two different records, and are shown first as claims labelled "Records disagree:" by code.
+  6. Build the text the therapist sees ONLY from the claims that passed the check.
 """
 
+import re
 from enum import StrEnum
 
 from pydantic import BaseModel, Field
@@ -39,6 +42,7 @@ class AIReply(BaseModel):
     """Exactly what we ask the AI to send back (see ANSWER_SYSTEM_PROMPT)."""
 
     status: AnswerStatus
+    disagreements: list[Claim] = Field(default_factory=list)  # records that contradict each other
     claims: list[Claim] = Field(default_factory=list)
     missing_info: str | None = None
     suggested_followups: list[str] = Field(default_factory=list)
@@ -97,7 +101,9 @@ def check_source_attribution(reply: AIReply, chunks: list[dict]) -> Answer:
     if reply.status is AnswerStatus.INSUFFICIENT_EVIDENCE:
         return Answer(status=AnswerStatus.INSUFFICIENT_EVIDENCE, missing_info=reply.missing_info)
 
-    kept, removed = keep_cited_claims(reply.claims, chunks)
+    disagreements, removed = check_disagreements(reply.disagreements, chunks)
+    kept, removed_claims = keep_cited_claims(reply.claims, chunks)
+    kept, removed = disagreements + kept, removed + removed_claims
     if not kept and reply.status is not AnswerStatus.OUT_OF_SCOPE:  # a decline stands even with no facts
         return Answer(status=AnswerStatus.INSUFFICIENT_EVIDENCE, removed_claims=removed)
 
@@ -108,3 +114,23 @@ def check_source_attribution(reply: AIReply, chunks: list[dict]) -> Answer:
         suggested_followups=reply.suggested_followups,
         removed_claims=removed,
     )
+
+
+DISAGREE_LABEL = "Records disagree: "
+_LABEL = re.compile(r"^\s*records disagree\s*[:\-–—]?\s*", re.IGNORECASE)
+
+
+def check_disagreements(disagreements: list[Claim], chunks: list[dict]) -> tuple[list[Claim], int]:
+    """
+    Verified disagreements as ordinary claims labelled "Records disagree: ...". A disagreement needs
+    verified quotes from at least two different records (one record can't disagree with itself).
+    Returns (claims, how many were dropped).
+    """
+    kept, _ = keep_cited_claims(disagreements, chunks)
+    files = lambda claim: {chunks[n - 1]["file_name"] for n in claim.sources}
+    labelled = [
+        Claim(text=DISAGREE_LABEL + _LABEL.sub("", claim.text), evidence=claim.evidence)
+        for claim in kept
+        if len(files(claim)) >= 2
+    ]
+    return labelled, len(disagreements) - len(labelled)
