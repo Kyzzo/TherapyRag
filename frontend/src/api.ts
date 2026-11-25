@@ -35,8 +35,12 @@ export type DocumentInfo = {
   document_type: string;
   file_name: string;
   processing_status: string;
-  created_at: string;
+  created_at: string; // when it was uploaded
+  document_date: string | null; // when the record was written
+  session_id: number | null;
 };
+// One therapist's assignment to a patient; ended_at null = still assigned.
+export type CareTeamEntry = { name: string; assigned_at: string; ended_at: string | null };
 export type Source = {
   number: number;
   document_id: number;
@@ -46,7 +50,26 @@ export type Source = {
   relevance_score: number;
   preview: string;
 };
-export type AnswerStatus = "answered" | "partial" | "insufficient_evidence" | "out_of_scope";
+
+export type Conversation = {
+  conversation_id: number;
+  title: string;
+  updated_at: string;
+};
+
+export type Message = {
+  message_id: number;
+  sender_type: "therapist" | "ai";
+  message_text: string;
+  created_at: string;
+  sources: Source[]; // AI answers: the sources their [n] citations point to
+};
+
+export type AnswerStatus =
+  | "answered"
+  | "partial"
+  | "insufficient_evidence"
+  | "out_of_scope";
 // One citation: the source number ([1], [2]...) and the exact words it was taken from (checked by the backend).
 export type Evidence = { source: number; quote: string };
 export type Claim = { text: string; sources: number[]; evidence: Evidence[] };
@@ -79,6 +102,42 @@ export type Note = {
   created_at: string;
   updated_at: string;
 };
+
+// ---------- Admin (only admins can call these; see backend/app/routers/admin.py) ----------
+export type Me = { therapist_id: number; name: string; email: string; role: "therapist" | "admin" };
+export type Invitation = {
+  invitation_id: number;
+  email: string;
+  role: string;
+  created_at: string;
+  accepted_at: string | null;
+  revoked_at: string | null;
+};
+export type TherapistAdmin = { therapist_id: number; name: string; email: string; role: string; signed_in: boolean };
+// "litellm" = any LiteLLM model name (gpt-4o, anthropic/claude-sonnet-4-5, ...); "openai" is the older name for it
+export type AIProvider = "litellm" | "openai_compatible" | "openai";
+export type AISettings = {
+  source: "saved" | "env"; // "env" = nothing saved yet, these are the .env defaults
+  provider: AIProvider;
+  base_url: string | null;
+  answer_model: string;
+  summary_model: string;
+  judge_model: string;
+  judge_live: boolean;
+  api_key_hint: string | null; // e.g. "…abcd" or "from .env"; the key itself is never sent to the browser
+  updated_at: string | null;
+};
+export type AISettingsInput = {
+  provider: AIProvider;
+  base_url: string | null;
+  answer_model: string;
+  summary_model: string;
+  judge_model: string | null;
+  api_key: string | null; // empty = keep the saved key
+  clear_api_key: boolean;
+  judge_live: boolean;
+};
+export type AITestResult = { ok: boolean; model: string; message: string };
 
 // ---------- Sign-in token (from Clerk) ----------
 // Clerk gives a fresh, short-lived token for each request. App.tsx sets this once someone is signed in.
@@ -132,6 +191,15 @@ const postJson = async <T>(path: string, data: unknown): Promise<T> =>
     })
   ).json();
 
+const sendJson = async <T>(method: "PUT" | "DELETE", path: string, data?: unknown): Promise<T> =>
+  (
+    await request(path, {
+      method,
+      headers: data === undefined ? undefined : { "Content-Type": "application/json" },
+      body: data === undefined ? undefined : JSON.stringify(data),
+    })
+  ).json();
+
 // ---------- Endpoints ----------
 
 export const getPatients = () => getJson<Patient[]>("/patients");
@@ -139,6 +207,13 @@ export const getPatient = (id: number) => getJson<Patient>(`/patients/${id}`);
 
 export const createPatient = (patient: CreatePatientInput) =>
   postJson<Patient>("/patients", patient);
+
+export const getCurrentTherapist = () => getJson<{ role: string }>("/auth/me");
+
+export async function deletePatient(patientId: number): Promise<void> {
+  await request(`/patients/${patientId}`, { method: "DELETE" });
+}
+
 export const getSessions = (id: number) =>
   getJson<TherapySession[]>(`/patients/${id}/sessions`);
 export const getDiagnoses = (id: number) =>
@@ -161,6 +236,14 @@ export const askQuestion = (
     conversation_id: conversationId,
   });
 
+// get the patient's saved conversation list
+export const getConversations = (patientId: number) =>
+  getJson<Conversation[]>(`/patients/${patientId}/conversations`);
+
+// get messages from selected conversation
+export const getConversationMessages = (conversationId: number) =>
+  getJson<Message[]>(`/conversations/${conversationId}/messages`);
+
 // POST makes a NEW overview/summary (an AI call); GET returns the last saved one (404 if there isn't one).
 export const generateOverview = (id: number) =>
   postJson<Overview>(`/patients/${id}/overview`, {});
@@ -168,18 +251,23 @@ export const getSavedOverview = (id: number) =>
   getJsonOrNull<Overview>(`/patients/${id}/overview`);
 
 export const generateSessionSummary = (patientId: number, sessionId: number) =>
-  postJson<Overview>(`/patients/${patientId}/sessions/${sessionId}/summary`, {});
+  postJson<Overview>(
+    `/patients/${patientId}/sessions/${sessionId}/summary`,
+    {}
+  );
 export const getSessionSummaries = (patientId: number) =>
   getJson<SessionSummary[]>(`/patients/${patientId}/session-summaries`);
 
 export async function uploadDocument(
   id: number,
   file: File,
-  documentType: string
+  documentType: string,
+  documentDate?: string // YYYY-MM-DD: when the record was written (a transcript also becomes a session on this date)
 ) {
   const form = new FormData();
   form.append("file", file);
   form.append("document_type", documentType);
+  if (documentDate) form.append("document_date", documentDate);
   return (
     await request(`/patients/${id}/documents`, { method: "POST", body: form })
   ).json();
@@ -190,3 +278,26 @@ export async function openDocument(documentId: number) {
   const blob = await (await request(`/documents/${documentId}/file`)).blob();
   window.open(URL.createObjectURL(blob), "_blank");
 }
+
+// ---------- Who am I + admin ----------
+export const getMe = () => getJson<Me>("/auth/me");
+
+export const getInvitations = () => getJson<Invitation[]>("/admin/invitations");
+export const createInvitation = (email: string, role: string) =>
+  postJson<Invitation>("/admin/invitations", { email, role });
+export const revokeInvitation = (id: number) => sendJson<Invitation>("DELETE", `/admin/invitations/${id}`);
+export const getAdminTherapists = () => getJson<TherapistAdmin[]>("/admin/therapists");
+
+export const getAISettings = () => getJson<AISettings>("/admin/ai-settings");
+export const saveAISettings = (settings: AISettingsInput) => sendJson<AISettings>("PUT", "/admin/ai-settings", settings);
+export const testAISettings = (settings: AISettingsInput) => postJson<AITestResult>("/admin/ai-settings/test", settings);
+
+// ---------- Care team, transfers, note editing ----------
+export const getCareTeam = (id: number) => getJson<CareTeamEntry[]>(`/patients/${id}/care-team`);
+export const transferPatient = (id: number, email: string) =>
+  postJson<{ ok: boolean }>(`/patients/${id}/transfer`, { email });
+export const updateNote = (noteId: number, noteText: string) =>
+  sendJson<Note>("PUT", `/notes/${noteId}`, { note_text: noteText });
+export const deleteNote = async (noteId: number) => {
+  await request(`/notes/${noteId}`, { method: "DELETE" }); // 204: no body to read
+};

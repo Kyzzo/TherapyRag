@@ -133,3 +133,10 @@ def list_patient_chunks(
             break
     chunks.sort(key=lambda c: (c["date"], c["document_id"], c.get("chunk_index", 0)))
     return chunks
+
+def delete_patient_chunks(patient_id: int) -> None:
+    client.delete(
+        collection_name=config.QDRANT_COLLECTION,
+        points_selector=patient_filter(patient_id),
+        wait=True,
+    )

@@ -28,7 +28,7 @@ def fake_ai(monkeypatch, *replies: dict | str) -> list[str]:
     calls: list[str] = []
     queue = [r if isinstance(r, str) else json.dumps(r) for r in replies]
 
-    def fake_ask_llm_json(system_prompt: str, user_message: str, model: str | None = None) -> str:
+    def fake_ask_llm_json(system_prompt: str, user_message: str, **kwargs) -> str:
         calls.append(user_message)
         return queue.pop(0)
 
@@ -125,3 +125,15 @@ def test_summary_survives_a_save_and_load_round_trip(monkeypatch):
     loaded = Summary.model_validate_json(summary.model_dump_json())
     assert loaded.text == summary.text
     assert loaded.sections[0].claims[0].evidence[0].quote == E1["quote"]
+
+
+def test_one_malformed_claim_is_dropped_not_the_whole_summary(monkeypatch):
+    """Seen live: one claim came back without "text", and the whole overview was lost."""
+    fake_ai(monkeypatch, {"sections": {"background": [
+        {"evidence": [E1]},  # no text
+        {"text": "Real.", "evidence": [E1]},
+        "just a string",
+    ]}})
+    summary = generate_patient_overview(CHUNKS)
+    assert [c.text for c in summary.sections[0].claims] == ["Real."]
+    assert summary.removed_claims == 2

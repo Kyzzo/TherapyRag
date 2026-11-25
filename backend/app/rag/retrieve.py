@@ -4,6 +4,7 @@ from datetime import date
 
 from app import config
 from app.rag.embeddings import embed_query
+from app.rag.rerank import rerank
 from app.rag.vector_store import list_patient_chunks, search_patient_chunks
 
 
@@ -16,10 +17,15 @@ def find_relevant_chunks(
     date_to: date | None = None,
     last_sessions: int | None = None,
     min_score: float | None = None,
+    rerank_results: bool | None = None,
 ) -> list[dict]:
     """
     Chunks scoring below min_score (default config.RELEVANCE_FLOOR) are dropped, so fewer than
     `limit` chunks can come back, or none at all (then the AI isn't called: insufficient evidence).
+
+    Reranking (default config.RERANKER_ENABLED): vector search finds config.RERANK_CANDIDATES chunks,
+    then a local cross-encoder keeps the best `limit` (see app/rag/rerank.py). "score" stays the
+    vector score (the floor uses it); reranked chunks also get "rerank_score".
 
     Each returned chunk is a dict like:
       {"chunk_id", "score", "text", "patient_id", "document_id", "session_id",
@@ -30,8 +36,6 @@ def find_relevant_chunks(
       last_sessions=6       "the past 6 sessions": starts the window at the 6th most recent session.
                             Non-session records (phone notes, messages) inside that window are included.
                             If date_from is also given, the later of the two start dates wins.
-
-    TODO (RAG, Week 6): optional reranking, kept only if the eval improves.
     """
     if last_sessions:
         session_start = start_of_last_sessions(patient_id, last_sessions)
@@ -39,9 +43,16 @@ def find_relevant_chunks(
             date_from = session_start
 
     floor = config.RELEVANCE_FLOOR if min_score is None else min_score
-    return search_patient_chunks(
-        embed_query(question), patient_id, limit, date_from=date_from, date_to=date_to, min_score=floor
+    use_reranker = config.RERANKER_ENABLED if rerank_results is None else rerank_results
+    candidates = search_patient_chunks(
+        embed_query(question),
+        patient_id,
+        max(limit, config.RERANK_CANDIDATES) if use_reranker else limit,
+        date_from=date_from,
+        date_to=date_to,
+        min_score=floor,
     )
+    return rerank(question, candidates, limit) if use_reranker else candidates
 
 
 def is_session_record(chunk: dict) -> bool:

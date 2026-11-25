@@ -5,13 +5,30 @@
 | Week | Dates | Theme | Friday demo |
 |------|-------|-------|-------------|
 | 1 | Oct 5 – 11 | Setup & Phase 1 ✅ | Phase 1 scripts |
-| **2** | **Oct 12 – 18 ← now** | Sign-in, patients & Phase 2 RAG | Therapist sees only their patients |
+| 2 | Oct 12 – 18 | Sign-in, patients & Phase 2 RAG | Therapist sees only their patients |
 | 3 | Oct 19 – 25 | Add patients + upload → searchable | New therapist adds a patient, uploads → searchable |
 | 4 | Oct 26 – Nov 1 | AI answers in the app ⭐ midpoint | Ask in the browser → cited answer |
 | 5 | Nov 2 – 8 | Profile, summaries & transfers | Full profile; transfer a patient |
 | 6 | Nov 9 – 15 | Quality & safety | Passes hallucination, injection, isolation tests |
 | 7 | Nov 16 – 22 | Polish 🧊 freeze Wednesday | Works on a fresh computer |
-| 8 | Nov 23 – 29 | Demo (Thanksgiving Thu Nov 26) | Final presentation |
+| **8** | **Nov 23 – 29 ← now** | Demo (Thanksgiving Thu Nov 26) | Final presentation |
+
+## Status check (Nov 24)
+
+Verified against the code, tests, and a live end-to-end run, not the checkboxes below (many weren't ticked as work landed).
+
+| Area | Status |
+|---|---|
+| Sign-in, invitation-only sign-up, admin page, patient isolation | ✅ Done and tested |
+| Add patients (duplicates blocked), dated uploads → timeline → searchable | ✅ Done and tested |
+| Cited answers, insufficient evidence, injection/safety, date filters, reranker | ✅ Retrieval 100% (35/35); LLM eval 93% correct, 100% safe |
+| Summaries (overview + per session, saved), chat history with sources | ✅ Done |
+| Transfers + care team, notes edit/delete, read-only access | ✅ Done (transfer code moved in from stray root files) |
+| Patient deletion (admins) keeps the audit trail | ✅ Done |
+| Security checklist, Dockerfiles, CI, migrations, deployment guide | ✅ See [SECURITY_CHECKLIST.md](SECURITY_CHECKLIST.md), [DEPLOYMENT.md](DEPLOYMENT.md) |
+| Add-diagnosis form, Clerk form styling, patient-list search, stretch patient interface | ❌ Not built |
+| Protect `main`, project board | ❌ Repo-admin task (GitHub settings) |
+| Week 8: one-page docs, slides, rehearsals, backup video | ⬜ This week |
 
 ---
 

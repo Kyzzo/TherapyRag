@@ -1,27 +1,34 @@
+# Exact versions, tested together (2026-11-24). Upgrade on purpose: change a version, run pytest and
+# the evals, then commit. Unpinned installs can pull a breaking release on a fresh machine.
+
 # Web server
-fastapi
-uvicorn[standard]
-python-multipart        # needed for file uploads and the login form
+fastapi==0.141.1
+uvicorn[standard]==0.53.0
+python-multipart==0.0.32        # needed for file uploads
 
 # Database
-sqlalchemy>=2.0
-psycopg[binary]         # PostgreSQL driver
-python-dotenv           # reads the .env file
+sqlalchemy==2.0.54
+psycopg[binary]==3.3.6          # PostgreSQL driver
+alembic==1.20.0                 # database migrations (backend/migrations)
+python-dotenv==1.2.3            # reads the .env file
 
 # Security
-pyjwt[crypto]           # checks Clerk sign-in tokens
+pyjwt[crypto]==2.15.1           # checks Clerk sign-in tokens
+cryptography==50.0.2            # encrypts API keys admins save in the app
 
 # File storage
-boto3                   # talks to S3 / RustFS
+boto3==1.44.0                   # talks to S3 / RustFS
 
 # RAG
-qdrant-client>=1.10
-sentence-transformers   # free local embedding model (first install is large, it includes PyTorch)
-pypdf                   # read PDFs
-python-docx             # read Word files
+qdrant-client==1.18.0           # match the Qdrant server version in docker-compose.yml (1.18.x)
+sentence-transformers==6.2.0    # local embedding + reranker models (includes PyTorch)
+torch==2.15.0
+pypdf==7.0.1                    # read PDFs
+python-docx==1.2.0              # read Word files
 
 # AI
-openai
+litellm==1.110.3                # one interface to any AI provider (OpenAI, Anthropic, Gemini, Ollama, ...)
 
 # Testing
-pytest
+pytest==9.1.1
+httpx==0.28.1                   # FastAPI's TestClient

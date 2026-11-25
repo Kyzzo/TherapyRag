@@ -1,44 +1,101 @@
-# Starts the three services the backend needs.
-# Run:   docker compose up -d      (start)
-#        docker compose down       (stop)
-#        docker compose down -v    (stop AND delete all data — careful!)
-# Settings come from the .env file in this folder.
+# TheraRag services. Settings come from the .env file in this folder.
+#
+# Development (databases only; run the backend and frontend yourself, see docs/SETUP.md):
+#   docker compose up -d
+# Whole app in containers (demo machine or server, see docs/DEPLOYMENT.md):
+#   docker compose --profile app up -d --build
+# Stop:  docker compose --profile app down      (add -v to also DELETE all data: careful!)
+
+name: therarag  # fixed name, so the data volumes are found whatever this folder is called
 
 services:
   # Normal database: therapists, patients, sessions, chat history...
   postgres:
-    image: postgres:16
+    image: postgres:16.14
     environment:
       POSTGRES_USER: ${POSTGRES_USER}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
       POSTGRES_DB: ${POSTGRES_DB}
     ports:
-      - "5432:5432"
+      # This machine only, never the network. Both loopback addresses: on Windows "localhost" tries IPv6 (::1)
+      # first, and with only 127.0.0.1 bound, database connections to "localhost" stalled for 30+ seconds.
+      - "127.0.0.1:5432:5432"
+      - "[::1]:5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER} -d ${POSTGRES_DB}"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
 
   # Vector database: searchable text chunks. Dashboard: http://localhost:6333/dashboard
   qdrant:
-    image: qdrant/qdrant:latest
+    image: qdrant/qdrant@sha256:75eab8c4ba42096724fdcfde8b4de0b5713d529dde32f285a1f86fdcb2c9e50c  # v1.18.2
     ports:
-      - "6333:6333"
+      - "127.0.0.1:6333:6333"
+      - "[::1]:6333:6333"
     volumes:
       - qdrant_data:/qdrant/storage
+    restart: unless-stopped
 
   # File storage (S3-compatible) for original uploads. Console: http://localhost:9001
   # RustFS is a drop-in MinIO replacement (MinIO stopped publishing free Docker images in 2025).
   rustfs:
-    image: rustfs/rustfs:latest
+    image: rustfs/rustfs@sha256:1803faef57627e2d9c2e7d89d655d712ddded5389040054987163043fecb6a3c  # 1.0.1
     command: /data
     environment:
       RUSTFS_ACCESS_KEY: ${S3_ACCESS_KEY}
       RUSTFS_SECRET_KEY: ${S3_SECRET_KEY}
       RUSTFS_CONSOLE_ENABLE: "true"
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "[::1]:9000:9000"
+      - "127.0.0.1:9001:9001"
+      - "[::1]:9001:9001"
     volumes:
       - rustfs_data:/data
+    restart: unless-stopped
+
+  # ---------- The app itself (only with --profile app) ----------
+
+  api:
+    profiles: ["app"]
+    build: ./backend
+    env_file: .env
+    environment:
+      # Inside Docker the services are reached by name, not localhost
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB}
+      QDRANT_URL: http://qdrant:6333
+      S3_ENDPOINT: http://rustfs:9000
+      RERANKER_MODEL: cross-encoder/ms-marco-MiniLM-L-6-v2  # baked into the image (ignores a local path in .env)
+      LLM_API_BASE: ${DOCKER_LLM_API_BASE:-}  # local model on the host? e.g. http://host.docker.internal:11434
+      FRONTEND_URL: ${PUBLIC_WEB_URL:-http://localhost:${WEB_PORT:-8080}}  # the site's address AS SEEN BY THE BROWSER (CORS + Clerk)
+    ports:
+      - "${API_PORT:-8000}:8000"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"  # lets the backend reach Ollama / LM Studio on the host
+    depends_on:
+      postgres:
+        condition: service_healthy
+      qdrant:
+        condition: service_started
+      rustfs:
+        condition: service_started
+    restart: unless-stopped
+
+  web:
+    profiles: ["app"]
+    build:
+      context: ./frontend
+      args:
+        VITE_API_URL: ${PUBLIC_API_URL:-http://localhost:8000}  # the API address AS SEEN BY THE BROWSER
+        VITE_CLERK_PUBLISHABLE_KEY: ${VITE_CLERK_PUBLISHABLE_KEY}
+    ports:
+      - "${WEB_PORT:-8080}:80"
+    depends_on:
+      - api
+    restart: unless-stopped
 
 volumes:
   postgres_data:

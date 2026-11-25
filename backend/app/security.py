@@ -12,16 +12,18 @@ import base64
 import json
 import urllib.error
 import urllib.request
+from datetime import datetime, timezone
 
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app import config
 from app.database import get_db
-from app.models import Therapist, TherapistPatientAccess
+from app.models import Invitation, Patient, Therapist, TherapistPatientAccess
+from app.patient_deletion import HIDDEN_STATUSES
 
 # Tells FastAPI to read the token from the "Authorization: Bearer <token>" header.
 bearer_scheme = HTTPBearer(auto_error=False)
@@ -86,14 +88,27 @@ def find_or_create_therapist(db: Session, clerk_user_id: str, profile: dict) -> 
     """
     Links a Clerk account to a row in our therapists table, using the VERIFIED email:
       - a therapist with that email exists (e.g. made by the seed script) -> link it
-      - otherwise -> create a new therapist with no patients (someone must grant access)
+      - an admin invited that email -> create a therapist (no patients yet) with the invited role
+      - otherwise -> refused: sign-up is invitation-only
     """
     if not (profile["email"] and profile["email_verified"]):
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Please verify your email address first.")
-    therapist = db.scalar(select(Therapist).where(Therapist.email == profile["email"]))
+    email = profile["email"].strip().lower()
+    therapist = db.scalar(select(Therapist).where(func.lower(Therapist.email) == email))
     if therapist is None:
-        therapist = Therapist(name=profile["name"], email=profile["email"])
+        invitation = db.scalar(
+            select(Invitation)
+            .where(Invitation.email == email, Invitation.accepted_at.is_(None), Invitation.revoked_at.is_(None))
+            .order_by(Invitation.invitation_id.desc())
+        )
+        if invitation is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="This email hasn't been invited. Ask your practice admin for an invitation.",
+            )
+        therapist = Therapist(name=profile["name"], email=email, role=invitation.role)
         db.add(therapist)
+        invitation.accepted_at = datetime.now(timezone.utc)
     therapist.clerk_user_id = clerk_user_id
     db.commit()
     db.refresh(therapist)
@@ -125,15 +140,28 @@ def get_current_therapist(
     return therapist
 
 
+def require_admin(therapist: Therapist = Depends(get_current_therapist)) -> Therapist:
+    """Add `admin = Depends(require_admin)` to endpoints only admins may use."""
+    if therapist.role != "admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Admins only.")
+    return therapist
+
+
 # ---------- Patient access (MOST IMPORTANT CHECK) ----------
 
-def require_patient_access(db: Session, therapist_id: int, patient_id: int) -> None:
+def require_patient_access(db: Session, therapist_id: int, patient_id: int, *, write: bool = False) -> None:
     """
     Stops the request unless this therapist is currently assigned to this patient.
     Call this at the top of EVERY endpoint that touches patient data.
+
+    write=True for actions that change the patient's shared record (uploading records, transferring):
+    therapists with access_level "read_only" may view, ask, and keep private notes, but not those.
     """
     access = db.scalar(
-        select(TherapistPatientAccess).where(
+        select(TherapistPatientAccess).join(
+            Patient, Patient.patient_id == TherapistPatientAccess.patient_id
+        ).where(
+            Patient.status.not_in(HIDDEN_STATUSES),
             TherapistPatientAccess.therapist_id == therapist_id,
             TherapistPatientAccess.patient_id == patient_id,
             TherapistPatientAccess.ended_at.is_(None),
@@ -141,3 +169,5 @@ def require_patient_access(db: Session, therapist_id: int, patient_id: int) -> N
     )
     if access is None:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to this patient.")
+    if write and access.access_level == "read_only":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You have read-only access to this patient.")

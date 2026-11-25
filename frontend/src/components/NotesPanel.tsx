@@ -2,6 +2,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { addNote, getNotes } from "../api";
+import NoteActions from "./NoteActions";
 
 export default function NotesPanel({ patientId }: { patientId: number }) {
   const queryClient = useQueryClient();
@@ -37,6 +38,7 @@ export default function NotesPanel({ patientId }: { patientId: number }) {
         {notes.data?.map((note) => (
           <li key={note.note_id} className="rounded bg-slate-50 p-2">
             <p className="whitespace-pre-wrap">{note.note_text}</p>
+            <NoteActions note={note} patientId={patientId} />
             <p className="text-xs text-slate-400">{new Date(note.created_at).toLocaleString()}</p>
           </li>
         ))}
