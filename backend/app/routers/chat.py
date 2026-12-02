@@ -21,7 +21,7 @@ from app.llm.citations import AIFormatError, Claim
 from app.llm.prompts import AI_SUMMARY_LABEL
 from app.llm.settings import load_llm_settings
 from app.llm.summary import Summary, generate_patient_overview, generate_session_summary
-from app.models import AIOutput, ChatConversation, ChatMessage, MessageSource, Therapist, TherapySession
+from app.models import AIOutput, ChatConversation, ChatMessage, Document, MessageSource, Therapist, TherapySession
 from app.rag.retrieve import find_relevant_chunks, get_overview_chunks, get_session_chunks
 from app.schemas import (
     ChatIn,
@@ -35,7 +35,7 @@ from app.schemas import (
     SessionSummaryOut,
     SourceOut,
 )
-from app.rate_limit import limit_ai_requests
+from app.rate_limit import limit_ai_requests, refund
 from app.security import get_current_therapist, require_patient_access
 
 router = APIRouter(tags=["AI Chat"])
@@ -97,7 +97,25 @@ def save_output(
     return row
 
 
-def summary_from_row(row: AIOutput) -> OverviewOut:
+HISTORY_TURNS = 3  # earlier question/answer pairs sent with a follow-up question
+
+
+def is_stale(db: Session, row: AIOutput) -> bool:
+    """
+    True if the records changed after this summary was made: a document (of this session, for a session
+    summary) was uploaded later, or a document it was built from has since been deleted.
+    """
+    query = select(Document.document_id, Document.created_at).where(Document.patient_id == row.patient_id)
+    if row.session_id is not None:
+        query = query.where(Document.session_id == row.session_id)
+    current = db.execute(query).all()
+    if any(created_at > row.created_at for _, created_at in current):
+        return True
+    used = {source["document_id"] for source in json.loads(row.sources)}
+    return not used <= {document_id for document_id, _ in current}
+
+
+def summary_from_row(row: AIOutput, db: Session) -> OverviewOut:
     """Turns a saved summary back into the API shape (the same shape POST returns)."""
     summary = Summary.model_validate_json(row.content)
     return OverviewOut(
@@ -111,6 +129,7 @@ def summary_from_row(row: AIOutput) -> OverviewOut:
         generated_at=row.created_at,
         prompt_version=row.prompt_version,
         model=row.model,
+        stale=is_stale(db, row),
     )
 
 
@@ -151,15 +170,19 @@ def ask_about_patient(
             or conversation.patient_id != patient_id
         ):
             raise HTTPException(status_code=404, detail="Conversation not found.")
+        history = recent_turns(db, conversation.conversation_id)
     else:
+        history = []
         conversation = ChatConversation(patient_id=patient_id, therapist_id=therapist.therapist_id, title=body.question[:80])
         db.add(conversation)
         db.flush()  # gives the conversation its ID
 
     # Step 3: Find the most relevant chunks (THIS patient only, above the relevance floor,
     # and inside a date window if one was given)
+    # A follow-up ("and last week?") is searched together with the previous question, so it finds the same topic.
+    search_text = f"{history[-1][0]}\n{body.question}" if history else body.question
     chunks = find_relevant_chunks(
-        body.question,
+        search_text,
         patient_id,
         date_from=body.date_from,
         date_to=body.date_to,
@@ -169,11 +192,14 @@ def ask_about_patient(
     # Step 4: Ask the AI to answer using only those chunks.
     # answer_question also removes any claim whose citations can't be verified against these chunks.
     try:
-        answer = answer_question(body.question, chunks, load_llm_settings(db))
+        answer = answer_question(body.question, chunks, load_llm_settings(db), history=history)
     except AIFormatError:
         raise HTTPException(status_code=502, detail=AI_FORMAT_ERROR)
     except (OpenAIError, ValueError):
         raise HTTPException(status_code=502, detail=AI_UNAVAILABLE)
+
+    if answer.model is None:  # no records matched, so the AI wasn't called: doesn't count toward the hourly limit
+        refund(therapist.therapist_id)
 
     # Step 5: Save the question, the answer, which sources were used, and the full AI output
     db.add(ChatMessage(conversation_id=conversation.conversation_id, sender_type="therapist", message_text=body.question))
@@ -209,6 +235,21 @@ def ask_about_patient(
     )
 
 
+def recent_turns(db: Session, conversation_id: int) -> list[tuple[str, str]]:
+    """The last few (question, answer) pairs of a conversation, oldest first."""
+    messages = db.scalars(
+        select(ChatMessage)
+        .where(ChatMessage.conversation_id == conversation_id)
+        .order_by(ChatMessage.message_id.desc())
+        .limit(HISTORY_TURNS * 2)
+    ).all()[::-1]
+    turns = []
+    for question, answer in zip(messages, messages[1:]):
+        if question.sender_type == "therapist" and answer.sender_type == "ai":
+            turns.append((question.message_text, answer.message_text))
+    return turns
+
+
 # ---------- Patient overview ----------
 
 @router.post("/patients/{patient_id}/overview", response_model=OverviewOut, dependencies=[Depends(limit_ai_requests)])
@@ -234,7 +275,7 @@ def generate_overview(
     )
     db.commit()
     db.refresh(row)
-    return summary_from_row(row)
+    return summary_from_row(row, db)
 
 
 @router.get("/patients/{patient_id}/overview", response_model=OverviewOut)
@@ -244,7 +285,7 @@ def get_overview(patient_id: int, db: Session = Depends(get_db), therapist: Ther
     row = latest_output(db, "overview", patient_id)
     if row is None:
         raise HTTPException(status_code=404, detail="No overview generated yet.")
-    return summary_from_row(row)
+    return summary_from_row(row, db)
 
 
 # ---------- Session summaries ----------
@@ -276,7 +317,7 @@ def summarize_session(
     )
     db.commit()
     db.refresh(row)
-    return summary_from_row(row)
+    return summary_from_row(row, db)
 
 
 @router.get("/patients/{patient_id}/sessions/{session_id}/summary", response_model=OverviewOut)
@@ -289,7 +330,7 @@ def get_session_summary(
     row = latest_output(db, "session_summary", patient_id, session_id)
     if row is None:
         raise HTTPException(status_code=404, detail="No summary generated for this session yet.")
-    return summary_from_row(row)
+    return summary_from_row(row, db)
 
 
 @router.get("/patients/{patient_id}/session-summaries", response_model=list[SessionSummaryOut])
@@ -306,7 +347,7 @@ def list_session_summaries(
     latest: dict[int, AIOutput] = {}
     for row in rows:  # newest first, so the first row seen per session is its latest
         latest.setdefault(row.session_id, row)
-    return [SessionSummaryOut(session_id=sid, summary=summary_from_row(row)) for sid, row in latest.items()]
+    return [SessionSummaryOut(session_id=sid, summary=summary_from_row(row, db)) for sid, row in latest.items()]
 
 
 # ---------- Chat history ----------
@@ -334,14 +375,28 @@ def list_messages(conversation_id: int, db: Session = Depends(get_db), therapist
     saved = db.scalars(
         select(AIOutput).where(AIOutput.kind == "answer", AIOutput.message_id.in_([m.message_id for m in messages]))
     ).all()
-    sources_by_message = {row.message_id: [SourceOut(**s) for s in json.loads(row.sources)] for row in saved}
+    saved_by_message = {row.message_id: row for row in saved}
+
+    def details(message: ChatMessage) -> dict:
+        row = saved_by_message.get(message.message_id)
+        if row is None:
+            return {}
+        answer = Answer.model_validate_json(row.content)
+        return dict(
+            sources=[SourceOut(**s) for s in json.loads(row.sources)],
+            status=answer.status,
+            claims=[claim_to_out(claim) for claim in answer.claims],
+            missing_info=answer.missing_info,
+            suggested_followups=answer.suggested_followups,
+        )
+
     return [
         MessageOut(
             message_id=m.message_id,
             sender_type=m.sender_type,
             message_text=m.message_text,
             created_at=m.created_at,
-            sources=sources_by_message.get(m.message_id, []),
+            **details(m),
         )
         for m in messages
     ]

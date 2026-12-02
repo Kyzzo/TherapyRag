@@ -37,6 +37,12 @@ def save_file(key: str, data: bytes) -> None:
 def load_file(key: str) -> bytes:
     return s3.get_object(Bucket=config.S3_BUCKET, Key=key)["Body"].read()
 
+
+def delete_file(key: str) -> None:
+    """Deleting a file that's already gone is not an error."""
+    s3.delete_object(Bucket=config.S3_BUCKET, Key=key)
+
+
 def delete_patient_files(patient_id: int) -> None:
     prefix = f"patients/{patient_id}/"
     paginator = s3.get_paginator("list_objects_v2")

@@ -12,6 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from app import config, storage
 from app.migrations import run_migrations
+from app.rag.ingest import recover_stuck_documents
 from app.rag.vector_store import ensure_collection
 from app.routers import admin, auth, chat, documents, notes, patients
 
@@ -23,7 +24,8 @@ async def lifespan(app: FastAPI):
         raise RuntimeError("Refusing to start in production:\n  - " + "\n  - ".join(problems))
     run_migrations()                  # bring the database schema up to date (app/migrations.py)
     storage.ensure_bucket()           # create file-storage bucket if missing
-    ensure_collection()               # create Qdrant collection if missing
+    ensure_collection()               # create Qdrant collection and any missing indexes
+    recover_stuck_documents()         # finish uploads a restart interrupted (app/rag/ingest.py)
     yield
 
 

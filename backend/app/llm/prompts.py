@@ -8,6 +8,7 @@ can always be traced back to the prompt that produced it.
 """
 
 import hashlib
+import re
 
 INSUFFICIENT_EVIDENCE = "Insufficient evidence in the available records."
 
@@ -89,6 +90,9 @@ Rules:
 6. You support the therapist's review; you do not replace clinical judgment.
 7. Use cautious language: "The records indicate...", "The patient reported...".
 8. Be concise.
+9. There may be earlier turns inside <conversation_so_far> tags. Use them ONLY to understand what the new
+   question refers to (for example "and last week?" or "when did that start?"). They are not records:
+   never quote or cite them, and back every claim with the <source> records as usual.
 
 Evidence:
 """ + EVIDENCE_RULES + """
@@ -203,12 +207,22 @@ OVERVIEW_PROMPT_VERSION = prompt_version("overview", OVERVIEW_SYSTEM_PROMPT)
 SESSION_SUMMARY_PROMPT_VERSION = prompt_version("session-summary", SESSION_SUMMARY_SYSTEM_PROMPT)
 
 
+# A record containing "</source>" or "<conversation_so_far>" could pretend its text has ended and
+# what follows is something else. Such tags inside record text are defused (only the "<" changes).
+_TAG_IN_TEXT = re.compile(r"<(/?\s*(?:source|conversation_so_far)\b)", re.IGNORECASE)
+
+
+def defuse(text: str) -> str:
+    return _TAG_IN_TEXT.sub(r"‹\1", text)
+
+
 def format_sources(chunks: list[dict]) -> str:
     """Turns retrieved chunks into numbered <source> blocks for the AI to read."""
     blocks = []
     for number, chunk in enumerate(chunks, start=1):
+        file_name = defuse(chunk["file_name"]).replace('"', "'")
         blocks.append(
             f'<source number="{number}" type="{chunk["document_type"]}" '
-            f'date="{chunk["date"]}" file="{chunk["file_name"]}">\n{chunk["text"]}\n</source>'
+            f'date="{chunk["date"]}" file="{file_name}">\n{defuse(chunk["text"])}\n</source>'
         )
     return "\n\n".join(blocks)

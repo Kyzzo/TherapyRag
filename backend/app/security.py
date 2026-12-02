@@ -137,6 +137,11 @@ def get_current_therapist(
         except (urllib.error.URLError, KeyError):
             raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Could not reach Clerk. Try again.")
         therapist = find_or_create_therapist(db, clerk_user_id, profile)
+    if therapist.deactivated_at is not None:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your account has been deactivated. Contact your practice admin.",
+        )
     return therapist
 
 
@@ -149,13 +154,14 @@ def require_admin(therapist: Therapist = Depends(get_current_therapist)) -> Ther
 
 # ---------- Patient access (MOST IMPORTANT CHECK) ----------
 
-def require_patient_access(db: Session, therapist_id: int, patient_id: int, *, write: bool = False) -> None:
+def require_patient_access(db: Session, therapist_id: int, patient_id: int, *, write: bool = False) -> str:
     """
     Stops the request unless this therapist is currently assigned to this patient.
     Call this at the top of EVERY endpoint that touches patient data.
 
     write=True for actions that change the patient's shared record (uploading records, transferring):
     therapists with access_level "read_only" may view, ask, and keep private notes, but not those.
+    Returns the access level ("full" or "read_only").
     """
     access = db.scalar(
         select(TherapistPatientAccess).join(
@@ -171,3 +177,4 @@ def require_patient_access(db: Session, therapist_id: int, patient_id: int, *, w
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You do not have access to this patient.")
     if write and access.access_level == "read_only":
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="You have read-only access to this patient.")
+    return access.access_level

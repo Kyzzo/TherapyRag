@@ -60,8 +60,17 @@ def is_session_record(chunk: dict) -> bool:
 
 
 def start_of_last_sessions(patient_id: int, count: int) -> date | None:
-    """The date of the `count`-th most recent session, or None if the patient has fewer sessions than that."""
-    session_dates = sorted({c["date"] for c in list_patient_chunks(patient_id) if is_session_record(c)}, reverse=True)
+    """
+    The date of the `count`-th most recent session, or None if the patient has fewer sessions than that.
+    Sessions are counted by session ID, so two sessions on the same day count as two. (Transcripts without a
+    session ID, e.g. the demo index, fall back to one session per date.)
+    """
+    sessions: dict[object, str] = {}
+    for chunk in list_patient_chunks(patient_id):
+        if is_session_record(chunk):
+            key = chunk.get("session_id") or ("date", chunk["date"])
+            sessions[key] = min(sessions.get(key, chunk["date"]), chunk["date"])
+    session_dates = sorted(sessions.values(), reverse=True)
     if len(session_dates) < count:
         return None  # fewer sessions than asked for -> no limit needed
     return date.fromisoformat(session_dates[count - 1])

@@ -1,12 +1,15 @@
 """
-Admin-only: invitations (sign-up is invitation-only), the therapist list, and AI model settings.
+Admin-only: invitations (sign-up is invitation-only), therapists (role, deactivation), every patient and who
+can open it (grant / end access), the audit log, and AI model settings.
 Every endpoint uses `require_admin`. Make the first admin with:  python -m scripts.make_admin <email>
 """
 
+import ipaddress
 import re
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from openai import OpenAIError
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -24,8 +27,14 @@ from app.llm.settings import (
     key_hint,
     settings_from_row,
 )
-from app.models import AISetting, Invitation, Therapist
+from app.models import AISetting, AuditLog, Invitation, Patient, Therapist, TherapistPatientAccess
+from app.patient_deletion import HIDDEN_STATUSES
 from app.schemas import (
+    AccessIn,
+    AccessOut,
+    AdminPatientOut,
+    AuditLogOut,
+    TherapistUpdateIn,
     AISettingsIn,
     AISettingsOut,
     AITestOut,
@@ -87,13 +96,168 @@ def revoke_invitation(
     return invitation
 
 
+# ---------- Therapists ----------
+
+def active_access():
+    """Current (not ended) access rows of visible patients."""
+    return (
+        select(TherapistPatientAccess)
+        .join(Patient, Patient.patient_id == TherapistPatientAccess.patient_id)
+        .where(TherapistPatientAccess.ended_at.is_(None), Patient.status.not_in(HIDDEN_STATUSES))
+    )
+
+
+def therapist_out(db: Session, t: Therapist) -> TherapistAdminOut:
+    count = db.scalar(
+        select(func.count()).select_from(active_access().where(TherapistPatientAccess.therapist_id == t.therapist_id).subquery())
+    )
+    return TherapistAdminOut(
+        therapist_id=t.therapist_id, name=t.name, email=t.email, role=t.role,
+        signed_in=t.clerk_user_id is not None, active=t.deactivated_at is None, patient_count=count or 0,
+    )
+
+
 @router.get("/therapists", response_model=list[TherapistAdminOut])
 def list_therapists(db: Session = Depends(get_db), admin: Therapist = Depends(require_admin)):
+    return [therapist_out(db, t) for t in db.scalars(select(Therapist).order_by(Therapist.name)).all()]
+
+
+@router.put("/therapists/{therapist_id}", response_model=TherapistAdminOut)
+def update_therapist(
+    therapist_id: int,
+    body: TherapistUpdateIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: Therapist = Depends(require_admin),
+):
+    """
+    Change someone's role, or deactivate them when they leave (they can't use the app; their patient access
+    rows are kept so reactivating restores it). Reassign their patients under Patients below.
+    You can't change your own role or deactivate yourself, so the practice can't lose its last admin by accident.
+    """
+    therapist = db.get(Therapist, therapist_id)
+    if therapist is None:
+        raise HTTPException(status_code=404, detail="Therapist not found.")
+    if therapist.therapist_id == admin.therapist_id and (
+        (body.role is not None and body.role != therapist.role) or body.active is False
+    ):
+        raise HTTPException(status_code=400, detail="You can't change your own role or deactivate yourself.")
+    if body.role is not None:
+        if body.role not in ROLES:
+            raise HTTPException(status_code=422, detail=f"Role must be one of: {', '.join(ROLES)}.")
+        therapist.role = body.role
+    if body.active is not None:
+        therapist.deactivated_at = None if body.active else (therapist.deactivated_at or datetime.now(timezone.utc))
+    db.commit()
+    db.refresh(therapist)
+    action = "deactivate_therapist" if body.active is False else "reactivate_therapist" if body.active else "update_therapist"
+    log_action(db, admin.therapist_id, None, action, request)
+    return therapist_out(db, therapist)
+
+
+# ---------- Patients and access ----------
+
+@router.get("/patients", response_model=list[AdminPatientOut])
+def list_all_patients(db: Session = Depends(get_db), admin: Therapist = Depends(require_admin)):
+    """Every patient in the practice, with who can currently open them."""
+    patients = db.scalars(select(Patient).where(Patient.status.not_in(HIDDEN_STATUSES)).order_by(Patient.name)).all()
+    rows = db.execute(
+        active_access().add_columns(Therapist).join(Therapist, Therapist.therapist_id == TherapistPatientAccess.therapist_id)
+        .order_by(TherapistPatientAccess.access_id)
+    ).all()
+    team: dict[int, list[AccessOut]] = {}
+    for access, therapist in rows:
+        team.setdefault(access.patient_id, []).append(AccessOut(
+            access_id=access.access_id, therapist_id=therapist.therapist_id, name=therapist.name, email=therapist.email,
+            access_level=access.access_level, assigned_at=access.assigned_at, therapist_active=therapist.deactivated_at is None,
+        ))
     return [
-        TherapistAdminOut(
-            therapist_id=t.therapist_id, name=t.name, email=t.email, role=t.role, signed_in=t.clerk_user_id is not None
+        AdminPatientOut(
+            patient_id=p.patient_id, name=p.name, date_of_birth=p.date_of_birth, status=p.status,
+            care_team=team.get(p.patient_id, []),
         )
-        for t in db.scalars(select(Therapist).order_by(Therapist.name)).all()
+        for p in patients
+    ]
+
+
+@router.post("/patients/{patient_id}/access", response_model=AccessOut, status_code=201)
+def grant_access(
+    patient_id: int,
+    body: AccessIn,
+    request: Request,
+    db: Session = Depends(get_db),
+    admin: Therapist = Depends(require_admin),
+):
+    """Give a therapist access (e.g. a co-therapist, a supervisor with read-only access, or a replacement for
+    someone who left). If they already have access, this changes its level."""
+    patient = db.get(Patient, patient_id)
+    if patient is None or patient.status in HIDDEN_STATUSES:
+        raise HTTPException(status_code=404, detail="Patient not found.")
+    therapist = db.scalar(select(Therapist).where(func.lower(Therapist.email) == body.email.strip().lower()))
+    if therapist is None or therapist.deactivated_at is not None:
+        raise HTTPException(status_code=400, detail="Enter the email of a therapist with an active account.")
+    access = db.scalar(
+        select(TherapistPatientAccess).where(
+            TherapistPatientAccess.therapist_id == therapist.therapist_id,
+            TherapistPatientAccess.patient_id == patient_id,
+            TherapistPatientAccess.ended_at.is_(None),
+        )
+    )
+    if access is None:
+        access = TherapistPatientAccess(therapist_id=therapist.therapist_id, patient_id=patient_id)
+        db.add(access)
+    access.access_level = body.access_level
+    db.commit()
+    db.refresh(access)
+    log_action(db, admin.therapist_id, patient_id, "grant_access", request)
+    return AccessOut(
+        access_id=access.access_id, therapist_id=therapist.therapist_id, name=therapist.name, email=therapist.email,
+        access_level=access.access_level, assigned_at=access.assigned_at, therapist_active=True,
+    )
+
+
+@router.delete("/access/{access_id}", status_code=204)
+def end_access(access_id: int, request: Request, db: Session = Depends(get_db), admin: Therapist = Depends(require_admin)):
+    """Ends one therapist's access to one patient. The row is kept (ended), so the care-team history stays."""
+    access = db.get(TherapistPatientAccess, access_id)
+    if access is None or access.ended_at is not None:
+        raise HTTPException(status_code=404, detail="No current access with that ID.")
+    access.ended_at = datetime.now(timezone.utc)
+    db.commit()
+    log_action(db, admin.therapist_id, access.patient_id, "end_access", request)
+
+
+# ---------- Audit log ----------
+
+@router.get("/audit-log", response_model=list[AuditLogOut])
+def audit_log(
+    patient_id: int | None = None,
+    therapist_id: int | None = None,
+    action: str | None = Query(default=None, max_length=100),
+    limit: int = Query(default=100, ge=1, le=500),
+    offset: int = Query(default=0, ge=0),
+    db: Session = Depends(get_db),
+    admin: Therapist = Depends(require_admin),
+):
+    """Who did what, to which patient, and when. Newest first. Viewing it isn't logged."""
+    query = (
+        select(AuditLog, Therapist.name, Patient.name)
+        .join(Therapist, Therapist.therapist_id == AuditLog.therapist_id)
+        .outerjoin(Patient, Patient.patient_id == AuditLog.patient_id)
+    )
+    if patient_id is not None:
+        query = query.where(AuditLog.patient_id == patient_id)
+    if therapist_id is not None:
+        query = query.where(AuditLog.therapist_id == therapist_id)
+    if action:
+        query = query.where(AuditLog.action == action)
+    rows = db.execute(query.order_by(AuditLog.log_id.desc()).limit(limit).offset(offset)).all()
+    return [
+        AuditLogOut(
+            log_id=log.log_id, timestamp=log.timestamp, action=log.action, therapist_id=log.therapist_id,
+            therapist_name=therapist_name, patient_id=log.patient_id, patient_name=patient_name, ip_address=log.ip_address,
+        )
+        for log, therapist_name, patient_name in rows
     ]
 
 
@@ -115,6 +279,21 @@ def settings_out(row: AISetting | None) -> AISettingsOut:
     )
 
 
+# Cloud servers answer secret-bearing "metadata" requests at these addresses. The connection test would
+# otherwise let an admin account (or whoever steals one) probe them. localhost stays allowed: Ollama / LM Studio.
+METADATA_HOSTS = {"metadata", "metadata.google.internal", "metadata.azure.com", "100.100.100.200"}
+
+
+def is_metadata_address(url: str) -> bool:
+    host = (urlparse(url).hostname or "").lower().rstrip(".")
+    if host in METADATA_HOSTS:
+        return True
+    try:
+        return ipaddress.ip_address(host).is_link_local  # 169.254.x.x, fe80::/10 (incl. 169.254.169.254)
+    except ValueError:
+        return False
+
+
 def validate_settings(body: AISettingsIn) -> None:
     if body.provider not in PROVIDERS:
         raise HTTPException(status_code=422, detail=f"Provider must be one of: {', '.join(PROVIDERS)}.")
@@ -122,6 +301,8 @@ def validate_settings(body: AISettingsIn) -> None:
         raise HTTPException(status_code=422, detail="A local or OpenAI-compatible model needs a base URL.")
     if body.base_url and not body.base_url.strip().startswith(("http://", "https://")):
         raise HTTPException(status_code=422, detail="The base URL must start with http:// or https://.")
+    if body.base_url and is_metadata_address(body.base_url.strip()):
+        raise HTTPException(status_code=422, detail="That address isn't allowed for an AI server.")
     if not body.answer_model.strip() or not body.summary_model.strip():
         raise HTTPException(status_code=422, detail="Enter a model name for answers and for summaries.")
 

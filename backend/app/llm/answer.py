@@ -25,6 +25,7 @@ from app.llm.settings import LLMSettings, env_settings
 from app.llm.prompts import (
     ANSWER_PROMPT_VERSION,
     ANSWER_SYSTEM_PROMPT,
+    defuse,
     INSUFFICIENT_EVIDENCE,
     OUT_OF_SCOPE_MESSAGE,
     format_sources,
@@ -74,14 +75,23 @@ class Answer(AIReply):
         return text
 
 
-def answer_question(question: str, chunks: list[dict], llm: LLMSettings | None = None) -> Answer:
-    """llm = which provider/model to use (the admin's AI settings); None = .env defaults."""
+def answer_question(
+    question: str,
+    chunks: list[dict],
+    llm: LLMSettings | None = None,
+    history: list[tuple[str, str]] | None = None,
+) -> Answer:
+    """
+    llm = which provider/model to use (the admin's AI settings); None = .env defaults.
+    history = earlier (question, answer) turns of this conversation, oldest first, so a follow-up like
+    "and last week?" can be understood. They are context only: claims must still quote the records.
+    """
     # No records found? Don't even ask the AI. It would have nothing to base an answer on.
     if not chunks:
         return Answer(status=AnswerStatus.INSUFFICIENT_EVIDENCE)
 
     llm = llm or env_settings()
-    user_message = f"Patient records:\n\n{format_sources(chunks)}\n\nTherapist question: {question}"
+    user_message = f"Patient records:\n\n{format_sources(chunks)}\n\n{format_history(history)}Therapist question: {question}"
     reply = ask_for_json(ANSWER_SYSTEM_PROMPT, user_message, AIReply, llm=llm, purpose="answer")
     answer = check_source_attribution(reply, chunks)
     answer.model = llm.answer_model
@@ -94,6 +104,14 @@ def answer_question(question: str, chunks: list[dict], llm: LLMSettings | None =
         if not kept and answer.status is not AnswerStatus.OUT_OF_SCOPE:
             answer.status = AnswerStatus.INSUFFICIENT_EVIDENCE
     return answer
+
+
+def format_history(history: list[tuple[str, str]] | None) -> str:
+    """Earlier turns, clearly marked as NOT being records (they can't be cited; the quote check enforces that)."""
+    if not history:
+        return ""
+    turns = "\n".join(f"Therapist: {defuse(q)}\nAssistant: {defuse(a)}" for q, a in history)
+    return f"<conversation_so_far>\n{turns}\n</conversation_so_far>\n\n"
 
 
 def check_source_attribution(reply: AIReply, chunks: list[dict]) -> Answer:
