@@ -7,13 +7,39 @@ Owner: Backend / Database Engineer
 
 from datetime import date, datetime
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
 class FromDatabase(BaseModel):
     """Lets these schemas be built straight from database rows."""
 
     model_config = ConfigDict(from_attributes=True)
+
+
+# Allowed values. The frontend's dropdowns use exactly these.
+PATIENT_STATUSES = ("active", "inactive")  # "Deleting"/"Deleted" are set only by the delete endpoint
+DOCUMENT_TYPES = ("session_transcript", "diagnosis_record", "clinical_note")
+DIAGNOSIS_STATUSES = ("active", "resolved", "ruled_out")
+SESSION_TYPES = ("individual", "couples", "family", "group", "intake", "phone")
+ACCESS_LEVELS = ("full", "read_only")
+
+
+def _blank_to_none(value):
+    """Browsers send "" for an empty date field; treat it as "not given"."""
+    return None if isinstance(value, str) and not value.strip() else value
+
+
+def _one_of(value: str, allowed: tuple[str, ...], what: str) -> str:
+    cleaned = value.strip().lower()
+    if cleaned not in allowed:
+        raise ValueError(f"{what} must be one of: {', '.join(allowed)}")
+    return cleaned
+
+
+def _not_in_future(value: date | None) -> date | None:
+    if value is not None and value > date.today():
+        raise ValueError("The date can't be in the future")
+    return value
 
 
 # ---------- Therapists & patients ----------
@@ -30,17 +56,66 @@ class PatientOut(FromDatabase):
     name: str
     date_of_birth: date | None
     status: str
+    access_level: str | None = None  # the signed-in therapist's access ("full" / "read_only"); profile only
 
 class PatientIn(BaseModel):
+    """Used to add a patient and to edit one."""
+
     name: str = Field(min_length=1, max_length=200)
     date_of_birth: date | None = None
-    status: str = Field(min_length=1, max_length=50)
+    status: str = "active"
+
+    @field_validator("date_of_birth", mode="before")
+    @classmethod
+    def blank_dob(cls, value):
+        return _blank_to_none(value)
+
+    @field_validator("name")
+    @classmethod
+    def name_not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("Enter the patient's name")
+        return value.strip()
+
+    @field_validator("status")
+    @classmethod
+    def known_status(cls, value: str) -> str:
+        return _one_of(value, PATIENT_STATUSES, "Status")
+
+    @field_validator("date_of_birth")
+    @classmethod
+    def birth_not_in_future(cls, value: date | None) -> date | None:
+        return _not_in_future(value)
+
 
 class SessionOut(FromDatabase):
     session_id: int
     session_date: date
     session_type: str
-    summary: str | None
+    summary: str | None  # the therapist's own summary (AI summaries are separate)
+
+
+class SessionIn(BaseModel):
+    """Add a session by hand (without uploading a transcript), or edit one."""
+
+    session_date: date
+    session_type: str = "individual"
+    summary: str | None = Field(default=None, max_length=5000)
+
+    @field_validator("session_type")
+    @classmethod
+    def known_type(cls, value: str) -> str:
+        return _one_of(value, SESSION_TYPES, "Session type")
+
+    @field_validator("session_date")
+    @classmethod
+    def session_not_in_future(cls, value: date) -> date:
+        return _not_in_future(value)
+
+    @field_validator("summary")
+    @classmethod
+    def blank_summary(cls, value: str | None) -> str | None:
+        return value.strip() or None if value is not None else None
 
 
 class DiagnosisOut(FromDatabase):
@@ -49,6 +124,35 @@ class DiagnosisOut(FromDatabase):
     diagnosis_name: str
     diagnosis_date: date | None
     status: str
+
+
+class DiagnosisIn(BaseModel):
+    diagnosis_code: str = Field(min_length=1, max_length=20)  # e.g. ICD-10 "F41.1"
+    diagnosis_name: str = Field(min_length=1, max_length=200)
+    diagnosis_date: date | None = None
+    status: str = "active"
+
+    @field_validator("diagnosis_date", mode="before")
+    @classmethod
+    def blank_date(cls, value):
+        return _blank_to_none(value)
+
+    @field_validator("diagnosis_code", "diagnosis_name")
+    @classmethod
+    def not_blank(cls, value: str) -> str:
+        if not value.strip():
+            raise ValueError("This field can't be blank")
+        return value.strip()
+
+    @field_validator("status")
+    @classmethod
+    def known_status(cls, value: str) -> str:
+        return _one_of(value, DIAGNOSIS_STATUSES, "Status")
+
+    @field_validator("diagnosis_date")
+    @classmethod
+    def date_not_in_future(cls, value: date | None) -> date | None:
+        return _not_in_future(value)
 
 
 class DocumentOut(FromDatabase):
@@ -135,6 +239,11 @@ class MessageOut(FromDatabase):
     message_text: str
     created_at: datetime
     sources: list["SourceOut"] = []  # AI answers: the numbered sources their [n] citations point to
+    # AI answers only (same meaning as in ChatOut), so a reopened chat shows what a fresh answer shows
+    status: str | None = None
+    claims: list[ClaimOut] = []
+    missing_info: str | None = None
+    suggested_followups: list[str] = []
 
 
 class SectionOut(BaseModel):
@@ -154,6 +263,8 @@ class OverviewOut(BaseModel):
     generated_at: datetime | None = None
     prompt_version: str | None = None
     model: str | None = None
+    # True = records were added or removed after this was generated, so it may be out of date
+    stale: bool = False
 
 
 class SessionSummaryOut(BaseModel):
@@ -185,6 +296,56 @@ class TherapistAdminOut(BaseModel):
     email: str
     role: str
     signed_in: bool  # False = account exists (e.g. seeded) but nobody has signed in to it yet
+    active: bool = True  # False = deactivated by an admin
+    patient_count: int = 0  # patients currently assigned
+
+
+class TherapistUpdateIn(BaseModel):
+    """Leave a field out to keep it."""
+
+    role: str | None = None  # "therapist" or "admin"
+    active: bool | None = None  # False = deactivate (can't sign in), True = reactivate
+
+
+class AccessOut(BaseModel):
+    """One therapist's current access to a patient."""
+
+    access_id: int
+    therapist_id: int
+    name: str
+    email: str
+    access_level: str
+    assigned_at: datetime
+    therapist_active: bool = True  # False = this therapist was deactivated: reassign the patient
+
+
+class AdminPatientOut(BaseModel):
+    patient_id: int
+    name: str
+    date_of_birth: date | None
+    status: str
+    care_team: list[AccessOut]  # empty = nobody can open this patient
+
+
+class AccessIn(BaseModel):
+    email: str = Field(min_length=3, max_length=200)
+    access_level: str = "full"
+
+    @field_validator("access_level")
+    @classmethod
+    def known_level(cls, value: str) -> str:
+        return _one_of(value, ACCESS_LEVELS, "Access level")
+
+
+class AuditLogOut(BaseModel):
+    log_id: int
+    timestamp: datetime
+    action: str
+    therapist_id: int
+    therapist_name: str
+    patient_id: int | None
+    patient_name: str | None  # "Deleted patient #n" after a deletion
+    ip_address: str | None
 
 
 class AISettingsIn(BaseModel):
@@ -222,3 +383,4 @@ class CareTeamEntryOut(BaseModel):
     name: str
     assigned_at: datetime
     ended_at: datetime | None
+    access_level: str = "full"  # "full" or "read_only"

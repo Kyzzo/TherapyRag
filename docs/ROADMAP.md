@@ -21,7 +21,7 @@ Verified against the code, tests, and a live end-to-end run, not the checkboxes 
 |---|---|
 | Sign-in, invitation-only sign-up, admin page, patient isolation | ✅ Done and tested |
 | Add patients (duplicates blocked), dated uploads → timeline → searchable | ✅ Done and tested |
-| Cited answers, insufficient evidence, injection/safety, date filters, reranker | ✅ Retrieval 100% (35/35); LLM eval 93% correct, 100% safe |
+| Cited answers, insufficient evidence, injection/safety, date filters, reranker | ✅ Retrieval 100% (35/35); LLM eval 97% correct, 100% safe; conflicting records flagged (Q4) |
 | Summaries (overview + per session, saved), chat history with sources | ✅ Done |
 | Transfers + care team, notes edit/delete, read-only access | ✅ Done (transfer code moved in from stray root files) |
 | Patient deletion (admins) keeps the audit trail | ✅ Done |

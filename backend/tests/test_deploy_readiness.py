@@ -50,6 +50,26 @@ def test_each_unsafe_production_setting_is_reported(monkeypatch, name, value, ex
     assert len(problems) == 1 and expected in problems[0]
 
 
+def test_clerk_dev_keys_allowed_only_when_asked_for(monkeypatch):
+    for key, good in GOOD.items():
+        monkeypatch.setattr(config, key, good)
+    monkeypatch.setattr(config, "CLERK_PUBLISHABLE_KEY", "pk_test_abc")
+    monkeypatch.setattr(config, "CLERK_SECRET_KEY", "sk_test_abc")
+    assert len(config.problems_for_production()) == 1
+    monkeypatch.setattr(config, "ALLOW_CLERK_DEV_KEYS", True)
+    assert config.problems_for_production() == []
+
+
+@pytest.mark.parametrize("given, expected", [
+    ("postgresql://u:p@postgres.railway.internal:5432/railway", "postgresql+psycopg://u:p@postgres.railway.internal:5432/railway"),
+    ("postgres://u:p@host:5432/db", "postgresql+psycopg://u:p@host:5432/db"),
+    ("postgresql+psycopg://u:p@host:5432/db", "postgresql+psycopg://u:p@host:5432/db"),  # already right
+    ("sqlite://", "sqlite://"),
+])
+def test_host_database_urls_get_the_psycopg_driver(given, expected):
+    assert config._with_psycopg_driver(given) == expected
+
+
 # ---------- Rate limit ----------
 
 def test_ai_requests_are_limited_per_therapist(monkeypatch):
@@ -102,6 +122,8 @@ def test_read_only_can_view_but_not_upload_or_transfer(read_only_setup):
 
 # ---------- Migrations ----------
 
+HEAD = "0002"  # newest file in migrations/versions/
+
 @pytest.fixture
 def sqlite_engine(monkeypatch):
     engine = create_engine("sqlite://", poolclass=StaticPool, connect_args={"check_same_thread": False})
@@ -114,7 +136,7 @@ def test_migrations_create_every_table_on_an_empty_database(sqlite_engine):
     tables = set(inspect(sqlite_engine).get_table_names())
     assert set(Base.metadata.tables) <= tables
     with sqlite_engine.connect() as conn:
-        assert conn.execute(text("select version_num from alembic_version")).scalar() == migrations.BASELINE
+        assert conn.execute(text("select version_num from alembic_version")).scalar() == HEAD
 
 
 def test_database_built_by_create_all_is_stamped_not_rebuilt(sqlite_engine):
@@ -125,4 +147,19 @@ def test_database_built_by_create_all_is_stamped_not_rebuilt(sqlite_engine):
     migrations.run_migrations()  # running again changes nothing
     with sqlite_engine.connect() as conn:
         assert conn.execute(text("select name from patients")).scalars().all() == ["Kept"]
-        assert conn.execute(text("select version_num from alembic_version")).scalar() == migrations.BASELINE
+        assert conn.execute(text("select version_num from alembic_version")).scalar() == HEAD
+
+
+def test_newer_migrations_add_columns_to_an_older_database(sqlite_engine):
+    """A database at the baseline (before therapists.deactivated_at) gets the new column, keeping its rows."""
+    from alembic import command
+    cfg = migrations.alembic_config()
+    with sqlite_engine.begin() as conn:
+        cfg.attributes["connection"] = conn
+        command.upgrade(cfg, migrations.BASELINE)
+        conn.execute(text("insert into therapists (name, email, role, created_at) values ('Old', 'old@x.dev', 'therapist', CURRENT_TIMESTAMP)"))
+    migrations.run_migrations()
+    columns = {c["name"] for c in inspect(sqlite_engine).get_columns("therapists")}
+    assert "deactivated_at" in columns
+    with sqlite_engine.connect() as conn:
+        assert conn.execute(text("select name from therapists")).scalars().all() == ["Old"]

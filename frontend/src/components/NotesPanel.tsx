@@ -10,7 +10,7 @@ export default function NotesPanel({ patientId }: { patientId: number }) {
   const notes = useQuery({ queryKey: ["notes", patientId], queryFn: () => getNotes(patientId) });
 
   const save = useMutation({
-    mutationFn: () => addNote(patientId, text),
+    mutationFn: () => addNote(patientId, text.trim()),
     onSuccess: () => {
       setText("");
       queryClient.invalidateQueries({ queryKey: ["notes", patientId] });
@@ -23,7 +23,8 @@ export default function NotesPanel({ patientId }: { patientId: number }) {
       <textarea
         className="w-full rounded border p-2 text-sm"
         rows={2}
-        placeholder="Only you can see these notes"
+        maxLength={5000}
+        placeholder="Only you can see these notes. They aren't sent to the AI."
         value={text}
         onChange={(e) => setText(e.target.value)}
       />
@@ -32,14 +33,14 @@ export default function NotesPanel({ patientId }: { patientId: number }) {
         disabled={!text.trim() || save.isPending}
         onClick={() => save.mutate()}
       >
-        Save note
+        {save.isPending ? "Saving…" : "Save note"}
       </button>
+      {save.error && <p className="mt-1 text-sm text-red-600">{save.error.message}</p>}
+      {notes.error && <p className="mt-1 text-sm text-red-600">{notes.error.message}</p>}
       <ul className="mt-3 space-y-2 text-sm">
         {notes.data?.map((note) => (
           <li key={note.note_id} className="rounded bg-slate-50 p-2">
-            <p className="whitespace-pre-wrap">{note.note_text}</p>
             <NoteActions note={note} patientId={patientId} />
-            <p className="text-xs text-slate-400">{new Date(note.created_at).toLocaleString()}</p>
           </li>
         ))}
       </ul>

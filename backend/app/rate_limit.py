@@ -37,6 +37,14 @@ def limit_ai_requests(therapist: Therapist = Depends(get_current_therapist)) -> 
         recent.append(now)
 
 
+def refund(therapist_id: int) -> None:
+    """The request didn't call the AI after all (e.g. no records matched), so it doesn't count."""
+    with _lock:
+        recent = _requests.get(therapist_id)
+        if recent:
+            recent.pop()
+
+
 def reset() -> None:
     """For tests."""
     with _lock:

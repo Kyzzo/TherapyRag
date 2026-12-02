@@ -8,6 +8,7 @@ can always be traced back to the prompt that produced it.
 """
 
 import hashlib
+import re
 
 INSUFFICIENT_EVIDENCE = "Insufficient evidence in the available records."
 
@@ -23,9 +24,6 @@ RECORD_RULES = """- A record that explicitly says something is absent IS evidenc
 - A topic that no record mentions is NOT evidence that it is absent. Never write "none", "no diagnosis" or
   "not documented" as a claim for something the records simply don't cover: leave it out. In an answer,
   if that leaves nothing, use status "insufficient_evidence" (for example: no record mentions medications).
-- If two records disagree, write ONE claim that starts with "Records disagree:", states both versions
-  with their dates, and cites both records. This includes a later record reporting something an earlier
-  record said was absent or not reported (for example: earlier "no substance use reported", later "drinks nightly").
 - Never guess anyone's pronouns. Refer to the patient as "the patient" or by name, never "he", "him", "his",
   "she" or "her". Use a pronoun for another person only if the records use it for that person."""
 
@@ -35,6 +33,30 @@ EVIDENCE_RULES = """- Every claim MUST include "evidence": for each source it re
 - Do not paraphrase, shorten, or fix the wording inside a quote, and do not join words from different
   places. Code checks each quote against the source and deletes any claim whose quote isn't found.
 - A claim you can't back with an exact quote must be left out."""
+
+# What counts as two records disagreeing. In live checks gpt-4o listed "no substance misuse at intake" and
+# "nightly wine for a year" as two separate facts without noticing they contradict each other.
+DISAGREEMENT_DEFINITION = """Records disagree when they can't both be true about the same time. This includes one record
+saying something is absent, none, or not reported, while another says it was present during that time
+(for example: an August intake says "no substance use reported", and an October note says the patient has
+"been drinking nightly for about a year", which covers August). NOT disagreements: a change over time
+(sleep got better), or two facts that can both be true (trouble falling asleep, and drinking wine to fall
+asleep). Most questions have no disagreement at all."""
+
+# Summaries: the disagreement goes into a claim (the overview's "Open questions" section).
+SUMMARY_DISAGREEMENT_RULE = """- If two records disagree, write ONE claim that starts with "Records disagree:", states both versions
+  with their dates, and cites both records. """ + DISAGREEMENT_DEFINITION.replace("\n", "\n  ")
+
+# Answers: a separate "disagreements" list the model must fill in (or leave empty) on purpose. Code adds the
+# "Records disagree:" label and requires two different verified sources (see answer.py).
+ANSWER_DISAGREEMENT_RULES = DISAGREEMENT_DEFINITION + """
+Before writing the claims, compare what each record says about the question's topic, paying attention to
+the record dates. For every disagreement, add one entry to "disagreements": one sentence giving both
+versions with their dates, and evidence quoting EACH of the records involved (at least two different sources).
+Still list each fact as its own claim as well.
+Only disagreements about what the question asks belong here. Leave out a disagreement about another topic,
+even a real one (for example: a question about sleep gets no disagreement about substance use).
+If nothing about the question's topic disagrees, "disagreements" is an empty list."""
 
 FINAL_CHECK = """Before replying, re-read every claim: replace any he/him/his/she/her that refers to the patient
 with "the patient" or "the patient's"."""
@@ -68,6 +90,9 @@ Rules:
 6. You support the therapist's review; you do not replace clinical judgment.
 7. Use cautious language: "The records indicate...", "The patient reported...".
 8. Be concise.
+9. There may be earlier turns inside <conversation_so_far> tags. Use them ONLY to understand what the new
+   question refers to (for example "and last week?" or "when did that start?"). They are not records:
+   never quote or cite them, and back every claim with the <source> records as usual.
 
 Evidence:
 """ + EVIDENCE_RULES + """
@@ -75,9 +100,17 @@ Evidence:
 Reading the records:
 """ + RECORD_RULES + """
 
+Records that disagree:
+""" + ANSWER_DISAGREEMENT_RULES + """
+
 Reply with ONLY a JSON object in exactly this shape:
 {
   "status": "answered" or "partial" or "insufficient_evidence" or "out_of_scope",
+  "disagreements": [
+    {"text": "The August 30 record says X, but the October 6 record says Y.",
+     "evidence": [{"source": 1, "quote": "exact words copied from source 1"},
+                  {"source": 3, "quote": "exact words copied from source 3"}]}
+  ],
   "claims": [
     {"text": "One statement, without [n] markers.",
      "evidence": [{"source": 1, "quote": "exact words copied from source 1"},
@@ -142,6 +175,7 @@ Evidence:
 
 Reading the records:
 {RECORD_RULES}
+{SUMMARY_DISAGREEMENT_RULE}
 
 Reply with ONLY a JSON object in exactly this shape:
 {{
@@ -173,12 +207,22 @@ OVERVIEW_PROMPT_VERSION = prompt_version("overview", OVERVIEW_SYSTEM_PROMPT)
 SESSION_SUMMARY_PROMPT_VERSION = prompt_version("session-summary", SESSION_SUMMARY_SYSTEM_PROMPT)
 
 
+# A record containing "</source>" or "<conversation_so_far>" could pretend its text has ended and
+# what follows is something else. Such tags inside record text are defused (only the "<" changes).
+_TAG_IN_TEXT = re.compile(r"<(/?\s*(?:source|conversation_so_far)\b)", re.IGNORECASE)
+
+
+def defuse(text: str) -> str:
+    return _TAG_IN_TEXT.sub(r"‹\1", text)
+
+
 def format_sources(chunks: list[dict]) -> str:
     """Turns retrieved chunks into numbered <source> blocks for the AI to read."""
     blocks = []
     for number, chunk in enumerate(chunks, start=1):
+        file_name = defuse(chunk["file_name"]).replace('"', "'")
         blocks.append(
             f'<source number="{number}" type="{chunk["document_type"]}" '
-            f'date="{chunk["date"]}" file="{chunk["file_name"]}">\n{chunk["text"]}\n</source>'
+            f'date="{chunk["date"]}" file="{file_name}">\n{defuse(chunk["text"])}\n</source>'
         )
     return "\n\n".join(blocks)

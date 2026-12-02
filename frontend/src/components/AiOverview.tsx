@@ -2,7 +2,7 @@
 // Shows the last saved overview right away; "Regenerate" makes a new one (an AI call) and saves it.
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { generateOverview, getSavedOverview } from "../api";
-import SourceList from "./SourceList";
+import SummaryView from "./SummaryView";
 
 export default function AiOverview({ patientId }: { patientId: number }) {
   const queryClient = useQueryClient();
@@ -26,20 +26,11 @@ export default function AiOverview({ patientId }: { patientId: number }) {
         </button>
       </div>
 
-      {(saved.error || generate.error) && (
-        <p className="text-sm text-red-600">{(generate.error ?? saved.error)?.message}</p>
+      {(saved.error || generate.error) && <p className="text-sm text-red-600">{(generate.error ?? saved.error)?.message}</p>}
+      {saved.data === null && !generate.isPending && (
+        <p className="text-sm text-slate-600">No overview yet. Generate one from this patient&apos;s processed records.</p>
       )}
-
-      {overview && (
-        <>
-          <p className="mb-2 text-xs font-semibold text-amber-800">⚠️ {overview.label}</p>
-          <div className="whitespace-pre-wrap text-sm">{overview.summary}</div>
-          {overview.generated_at && (
-            <p className="mt-2 text-xs text-slate-500">Generated {new Date(overview.generated_at).toLocaleString()}</p>
-          )}
-          <SourceList sources={overview.sources} />
-        </>
-      )}
+      {overview && <SummaryView summary={overview} />}
     </section>
   );
 }

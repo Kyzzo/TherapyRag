@@ -23,21 +23,29 @@ from qdrant_client.models import (
 from app import config
 
 # QDRANT_URL is a server address (http://localhost:6333), or ":memory:" for a temporary in-memory database (no Docker)
-client = QdrantClient(location=config.QDRANT_URL)
+# QDRANT_API_KEY: only for Qdrant Cloud (https://...cloud.qdrant.io:6333)
+client = QdrantClient(location=config.QDRANT_URL, api_key=config.QDRANT_API_KEY)
+
+
+# Every payload field we filter on. Qdrant Cloud runs in "strict mode", which REJECTS a filter on a field
+# without an index ("Index required but not found"), so a field missing here breaks that feature in the cloud
+# while still working locally. Add new filter fields here.
+INDEXED_FIELDS = ("patient_id", "date_number", "session_id", "document_id")
 
 
 def ensure_collection() -> None:
-    """Creates the Qdrant collection (like a table) if it doesn't exist yet."""
-    if client.collection_exists(config.QDRANT_COLLECTION):
-        return
-    client.create_collection(
-        collection_name=config.QDRANT_COLLECTION,
-        vectors_config=VectorParams(size=config.EMBEDDING_SIZE, distance=Distance.COSINE),
-    )
-    # Indexes make these filters fast (only the Qdrant server supports them).
+    """Creates the Qdrant collection (like a table) if it doesn't exist yet, and any missing indexes."""
+    if not client.collection_exists(config.QDRANT_COLLECTION):
+        client.create_collection(
+            collection_name=config.QDRANT_COLLECTION,
+            vectors_config=VectorParams(size=config.EMBEDDING_SIZE, distance=Distance.COSINE),
+        )
+    # Indexes only exist on a Qdrant server. Checked on EVERY start, so an older collection gets new indexes too.
     if config.QDRANT_URL != ":memory:":
-        client.create_payload_index(config.QDRANT_COLLECTION, field_name="patient_id", field_schema="integer")
-        client.create_payload_index(config.QDRANT_COLLECTION, field_name="date_number", field_schema="integer")
+        existing = client.get_collection(config.QDRANT_COLLECTION).payload_schema or {}
+        for field in INDEXED_FIELDS:
+            if field not in existing:
+                client.create_payload_index(config.QDRANT_COLLECTION, field_name=field, field_schema="integer", wait=True)
 
 
 def date_number(value: date | str) -> int:
@@ -140,3 +148,10 @@ def delete_patient_chunks(patient_id: int) -> None:
         points_selector=patient_filter(patient_id),
         wait=True,
     )
+
+
+def delete_document_chunks(patient_id: int, document_id: int) -> None:
+    """Removes ONE document's chunks (document deleted, or about to be processed again)."""
+    selector = patient_filter(patient_id)
+    selector.must.append(FieldCondition(key="document_id", match=MatchValue(value=document_id)))
+    client.delete(collection_name=config.QDRANT_COLLECTION, points_selector=selector, wait=True)

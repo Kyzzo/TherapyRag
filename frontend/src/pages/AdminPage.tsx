@@ -1,11 +1,19 @@
-// Admin-only page: invite therapists (sign-up is invitation-only), see who has an account,
-// and choose which AI model the practice uses. The backend checks admin rights on every call.
+// Admin-only page: invite therapists (sign-up is invitation-only), manage therapists (role, deactivation),
+// see every patient and who can open them, read the audit log, and choose which AI model the practice uses.
+// The backend checks admin rights on every call.
 import { useEffect, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "react-router-dom";
 import {
   createInvitation,
+  deletePatient,
+  endAccess,
+  getAdminPatients,
   getAdminTherapists,
+  getAuditLog,
+  grantAccess,
+  updateTherapist,
+  type AccessLevel,
   getAISettings,
   getInvitations,
   getMe,
@@ -42,7 +50,9 @@ export default function AdminPage() {
         <h1 className="mt-2 text-2xl font-bold text-slate-800">Admin</h1>
       </header>
       <InvitationsSection />
-      <TherapistsSection />
+      <TherapistsSection myId={me.data.therapist_id} />
+      <PatientsSection />
+      <AuditLogSection />
       <AISettingsSection />
     </main>
   );
@@ -135,26 +145,257 @@ function InvitationsSection() {
 
 // ---------- Therapists ----------
 
-function TherapistsSection() {
+function TherapistsSection({ myId }: { myId: number }) {
+  const queryClient = useQueryClient();
   const therapists = useQuery({ queryKey: ["admin-therapists"], queryFn: getAdminTherapists });
+  const update = useMutation({
+    mutationFn: ({ id, changes }: { id: number; changes: { role?: string; active?: boolean } }) => updateTherapist(id, changes),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["admin-therapists"] });
+      queryClient.invalidateQueries({ queryKey: ["admin-patients"] });
+    },
+  });
+
   return (
     <section className={card}>
-      <h2 className="mb-3 text-lg font-semibold">Therapists</h2>
+      <h2 className="text-lg font-semibold">Therapists</h2>
+      <p className="mb-3 text-sm text-slate-500">
+        Deactivate someone who leaves: they can no longer use the app. Then move their patients to someone else under
+        Patients below. Reactivating restores their access.
+      </p>
       <ul className="divide-y">
-        {therapists.data?.map((t) => (
-          <li key={t.therapist_id} className="flex items-center justify-between py-2 text-sm">
-            <span>
-              {t.name} <span className="text-slate-400">· {t.email}</span>
-            </span>
-            <span className="flex gap-2 text-xs">
-              {t.role === "admin" && <span className="rounded bg-blue-100 px-2 py-0.5 text-blue-800">Admin</span>}
-              <span className={t.signed_in ? "text-green-700" : "text-slate-400"}>
-                {t.signed_in ? "Has signed in" : "Never signed in"}
+        {therapists.data?.map((t) => {
+          const me = t.therapist_id === myId;
+          return (
+            <li key={t.therapist_id} className={`flex flex-wrap items-center justify-between gap-2 py-2 text-sm ${t.active ? "" : "opacity-60"}`}>
+              <span>
+                {t.name} <span className="text-slate-400">· {t.email}</span>
+                {me && <span className="ml-1 text-xs text-slate-500">(you)</span>}
+                <span className="block text-xs text-slate-500">
+                  {t.patient_count} patient{t.patient_count === 1 ? "" : "s"} ·{" "}
+                  <span className={t.signed_in ? "text-green-700" : ""}>{t.signed_in ? "has signed in" : "never signed in"}</span>
+                  {!t.active && <span className="ml-1 font-medium text-red-700">· deactivated</span>}
+                </span>
               </span>
-            </span>
-          </li>
-        ))}
+              <span className="flex items-center gap-3 text-xs">
+                <select
+                  aria-label={`Role of ${t.name}`}
+                  className="rounded border px-2 py-1"
+                  value={t.role}
+                  disabled={me || update.isPending}
+                  title={me ? "You can't change your own role" : undefined}
+                  onChange={(e) => update.mutate({ id: t.therapist_id, changes: { role: e.target.value } })}
+                >
+                  <option value="therapist">Therapist</option>
+                  <option value="admin">Admin</option>
+                </select>
+                {!me && (
+                  <button
+                    className={`hover:underline disabled:opacity-50 ${t.active ? "text-red-600" : "text-blue-600"}`}
+                    disabled={update.isPending}
+                    onClick={() => {
+                      const ok = t.active
+                        ? window.confirm(`Deactivate ${t.name}? They won't be able to use the app.`)
+                        : true;
+                      if (ok) update.mutate({ id: t.therapist_id, changes: { active: !t.active } });
+                    }}
+                  >
+                    {t.active ? "Deactivate" : "Reactivate"}
+                  </button>
+                )}
+              </span>
+            </li>
+          );
+        })}
       </ul>
+      {update.error && <p className="mt-2 text-sm text-red-600">{update.error.message}</p>}
+    </section>
+  );
+}
+
+// ---------- Patients and who can open them ----------
+
+function PatientsSection() {
+  const queryClient = useQueryClient();
+  const patients = useQuery({ queryKey: ["admin-patients"], queryFn: getAdminPatients });
+  const [search, setSearch] = useState("");
+  const refresh = () => {
+    queryClient.invalidateQueries({ queryKey: ["admin-patients"] });
+    queryClient.invalidateQueries({ queryKey: ["admin-therapists"] });
+    queryClient.invalidateQueries({ queryKey: ["patients"] });
+  };
+  const end = useMutation({ mutationFn: endAccess, onSuccess: refresh });
+  const remove = useMutation({ mutationFn: deletePatient, onSuccess: refresh });
+  const shown = patients.data?.filter((p) => p.name.toLowerCase().includes(search.trim().toLowerCase())) ?? [];
+
+  return (
+    <section className={card}>
+      <h2 className="text-lg font-semibold">Patients</h2>
+      <p className="mb-3 text-sm text-slate-500">
+        Every patient in the practice and who can open them. Add a co-therapist, a supervisor (read-only), or a
+        replacement for someone who left; end access that's no longer needed.
+      </p>
+      <input type="search" aria-label="Search patients" className={`${input} mb-3`} placeholder="Search patients…" value={search} onChange={(e) => setSearch(e.target.value)} />
+      {patients.error && <p className="text-sm text-red-600">{patients.error.message}</p>}
+      <ul className="divide-y">
+        {shown.map((p) => {
+          const nobodyActive = !p.care_team.some((a) => a.therapist_active);
+          return (
+            <li key={p.patient_id} className="py-3 text-sm">
+              <div className="flex items-center justify-between">
+                <span className="font-medium">
+                  {p.name} <span className="font-normal text-slate-400">· #{p.patient_id} · {p.status.toLowerCase()}</span>
+                </span>
+                <button
+                  className="text-xs text-red-600 hover:underline disabled:opacity-50"
+                  disabled={remove.isPending}
+                  onClick={() =>
+                    window.confirm(`Permanently delete ${p.name} (ID ${p.patient_id})? This deletes their records, documents, notes, and chats for every therapist. This cannot be undone.`) &&
+                    remove.mutate(p.patient_id)
+                  }
+                >
+                  Delete patient
+                </button>
+              </div>
+              {nobodyActive && <p className="text-xs font-medium text-red-700">No active therapist can open this patient. Add one below.</p>}
+              <ul className="mt-1 space-y-0.5 text-xs">
+                {p.care_team.map((a) => (
+                  <li key={a.access_id} className="flex items-center gap-2">
+                    <span className={a.therapist_active ? "" : "text-slate-400 line-through"}>
+                      {a.name} ({a.email})
+                    </span>
+                    <span className="rounded bg-slate-100 px-1.5">{a.access_level === "read_only" ? "read-only" : "full"}</span>
+                    <button
+                      className="text-red-600 hover:underline disabled:opacity-50"
+                      disabled={end.isPending}
+                      onClick={() => window.confirm(`End ${a.name}'s access to ${p.name}?`) && end.mutate(a.access_id)}
+                    >
+                      End access
+                    </button>
+                  </li>
+                ))}
+              </ul>
+              <GrantAccessForm patientId={p.patient_id} onDone={refresh} />
+            </li>
+          );
+        })}
+      </ul>
+      {(end.error || remove.error) && <p className="mt-2 text-sm text-red-600">{(end.error ?? remove.error)?.message}</p>}
+    </section>
+  );
+}
+
+function GrantAccessForm({ patientId, onDone }: { patientId: number; onDone: () => void }) {
+  const [email, setEmail] = useState("");
+  const [level, setLevel] = useState<AccessLevel>("full");
+  const grant = useMutation({
+    mutationFn: () => grantAccess(patientId, email, level),
+    onSuccess: () => {
+      setEmail("");
+      onDone();
+    },
+  });
+  return (
+    <form
+      className="mt-1 flex flex-wrap items-center gap-2 text-xs"
+      onSubmit={(e) => {
+        e.preventDefault();
+        if (email.trim()) grant.mutate();
+      }}
+    >
+      <input type="email" className="rounded border px-2 py-1" placeholder="therapist@practice.com" value={email} onChange={(e) => setEmail(e.target.value)} />
+      <select className="rounded border px-2 py-1" value={level} onChange={(e) => setLevel(e.target.value as AccessLevel)}>
+        <option value="full">full access</option>
+        <option value="read_only">read-only</option>
+      </select>
+      <button className="text-blue-600 hover:underline disabled:opacity-50" disabled={grant.isPending || !email.trim()}>
+        Give access
+      </button>
+      {grant.error && <span className="text-red-600">{grant.error.message}</span>}
+    </form>
+  );
+}
+
+// ---------- Audit log ----------
+
+const PAGE = 100;
+
+function AuditLogSection() {
+  const therapists = useQuery({ queryKey: ["admin-therapists"], queryFn: getAdminTherapists });
+  const patients = useQuery({ queryKey: ["admin-patients"], queryFn: getAdminPatients });
+  const [therapistId, setTherapistId] = useState("");
+  const [patientId, setPatientId] = useState("");
+  const [action, setAction] = useState("");
+  const [offset, setOffset] = useState(0);
+  const filters = {
+    therapist_id: therapistId ? Number(therapistId) : undefined,
+    patient_id: patientId ? Number(patientId) : undefined,
+    action: action.trim() || undefined,
+    offset,
+  };
+  const log = useQuery({ queryKey: ["audit-log", filters], queryFn: () => getAuditLog(filters) });
+  const reset = <T,>(set: (v: T) => void) => (v: T) => {
+    set(v);
+    setOffset(0);
+  };
+
+  return (
+    <section className={card}>
+      <h2 className="text-lg font-semibold">Audit log</h2>
+      <p className="mb-3 text-sm text-slate-500">Who opened or changed what, and when. Newest first. Deleted patients show as "Deleted patient #n".</p>
+      <div className="mb-3 flex flex-wrap gap-2 text-sm">
+        <select aria-label="Filter by therapist" className="rounded border p-1.5" value={therapistId} onChange={(e) => reset(setTherapistId)(e.target.value)}>
+          <option value="">All therapists</option>
+          {therapists.data?.map((t) => (
+            <option key={t.therapist_id} value={t.therapist_id}>
+              {t.name}
+            </option>
+          ))}
+        </select>
+        <select aria-label="Filter by patient" className="rounded border p-1.5" value={patientId} onChange={(e) => reset(setPatientId)(e.target.value)}>
+          <option value="">All patients</option>
+          {patients.data?.map((p) => (
+            <option key={p.patient_id} value={p.patient_id}>
+              {p.name}
+            </option>
+          ))}
+        </select>
+        <input aria-label="Filter by action" className="rounded border p-1.5" placeholder="Action, e.g. view_patient" value={action} onChange={(e) => reset(setAction)(e.target.value)} />
+      </div>
+      {log.error && <p className="text-sm text-red-600">{log.error.message}</p>}
+      <div className="max-h-96 overflow-y-auto">
+        <table className="w-full text-left text-xs">
+          <thead className="sticky top-0 bg-white text-slate-500">
+            <tr>
+              <th className="py-1 pr-2">When</th>
+              <th className="pr-2">Who</th>
+              <th className="pr-2">Action</th>
+              <th className="pr-2">Patient</th>
+              <th>IP</th>
+            </tr>
+          </thead>
+          <tbody className="divide-y">
+            {log.data?.map((row) => (
+              <tr key={row.log_id}>
+                <td className="py-1 pr-2 whitespace-nowrap">{new Date(row.timestamp).toLocaleString()}</td>
+                <td className="pr-2">{row.therapist_name}</td>
+                <td className="pr-2 font-mono">{row.action}</td>
+                <td className="pr-2">{row.patient_name ?? "—"}</td>
+                <td className="text-slate-400">{row.ip_address ?? ""}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {log.data?.length === 0 && <p className="py-2 text-sm text-slate-500">Nothing matches these filters.</p>}
+      </div>
+      <div className="mt-2 flex gap-3 text-sm">
+        <button className="text-blue-600 disabled:opacity-40" disabled={offset === 0} onClick={() => setOffset(Math.max(0, offset - PAGE))}>
+          ← Newer
+        </button>
+        <button className="text-blue-600 disabled:opacity-40" disabled={(log.data?.length ?? 0) < PAGE} onClick={() => setOffset(offset + PAGE)}>
+          Older →
+        </button>
+      </div>
     </section>
   );
 }

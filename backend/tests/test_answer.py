@@ -131,6 +131,44 @@ def test_answer_text_shows_each_claim_with_its_citations():
     assert result.text == "Diagnosed with GAD.[1]\nReports work stress.[1][2]\n\nNot found in the records: No sleep history."
 
 
+# ---------- Disagreements between records ----------
+
+def test_disagreement_is_labelled_by_code_and_shown_first():
+    both = claim("Dx record says GAD, but the session note says work stress.", GAD, STRESS)
+    result = check_source_attribution(reply(claims=[claim("Diagnosed with GAD.", GAD)], disagreements=[both]), CHUNKS)
+    assert result.text.splitlines() == [
+        "Records disagree: Dx record says GAD, but the session note says work stress.[1][2]",
+        "Diagnosed with GAD.[1]",
+    ]
+
+
+def test_label_written_by_the_ai_is_not_doubled():
+    both = claim("records disagree - A versus B.", GAD, STRESS)
+    result = check_source_attribution(reply(disagreements=[both]), CHUNKS)
+    assert result.claims[0].text == "Records disagree: A versus B."
+
+
+@pytest.mark.parametrize("evidence", [
+    [GAD],  # only one record
+    [GAD, {"source": 2, "quote": "nothing like this appears"}],  # second quote not verified
+])
+def test_disagreement_needs_two_verified_records(evidence):
+    result = check_source_attribution(reply(claims=[claim("Diagnosed with GAD.", GAD)],
+                                            disagreements=[claim("A versus B.", *evidence)]), CHUNKS)
+    assert [c.text for c in result.claims] == ["Diagnosed with GAD."]
+    assert result.removed_claims == 1
+
+
+def test_two_chunks_of_the_same_file_cannot_disagree():
+    same_file = [CHUNKS[0], {**CHUNKS[1], "file_name": "dx.txt"}]
+    result = check_source_attribution(reply(disagreements=[claim("A versus B.", GAD, STRESS)]), same_file)
+    assert result.status is AnswerStatus.INSUFFICIENT_EVIDENCE
+
+
+def test_reply_without_disagreements_still_reads():
+    assert AIReply.model_validate({"status": "answered"}).disagreements == []
+
+
 # ---------- answer_question (structured output from the AI) ----------
 
 def test_no_chunks_means_no_ai_call(monkeypatch):

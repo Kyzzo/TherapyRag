@@ -22,6 +22,8 @@ class Therapist(Base):
     clerk_user_id: Mapped[str | None] = mapped_column(String(100), unique=True)  # links to the Clerk account; set on first sign-in
     role: Mapped[str] = mapped_column(String(50), default="therapist")  # "therapist" or "admin"
     created_at: Mapped[datetime] = mapped_column(server_default=func.now())
+    # Set by an admin when someone leaves the practice: they can't sign in to the API any more. Empty = active.
+    deactivated_at: Mapped[datetime | None]
 
 
 class Patient(Base):
