@@ -1,4 +1,5 @@
-// One private note: shows it, and edits it in place (keeps line breaks) or deletes it after a confirmation.
+// One private note: shows it, edits it in place (keeps line breaks), or deletes it.
+// Delete asks for a second click instead of a browser pop-up (from PR #24).
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { deleteNote, updateNote, type Note } from "../api";
@@ -6,6 +7,7 @@ import { deleteNote, updateNote, type Note } from "../api";
 export default function NoteActions({ note, patientId }: { note: Note; patientId: number }) {
   const queryClient = useQueryClient();
   const [draft, setDraft] = useState<string | null>(null); // null = not editing
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const refresh = () => queryClient.invalidateQueries({ queryKey: ["notes", patientId] });
 
   const save = useMutation({
@@ -34,10 +36,15 @@ export default function NoteActions({ note, patientId }: { note: Note; patientId
             <button
               className="text-red-600 disabled:opacity-50"
               disabled={remove.isPending}
-              onClick={() => window.confirm("Delete this note?") && remove.mutate()}
+              onClick={() => (confirmDelete ? remove.mutate() : setConfirmDelete(true))}
             >
-              Delete
+              {confirmDelete ? "Click again to delete" : "Delete"}
             </button>
+            {confirmDelete && (
+              <button className="text-slate-500" onClick={() => setConfirmDelete(false)}>
+                Keep
+              </button>
+            )}
           </>
         ) : (
           <>

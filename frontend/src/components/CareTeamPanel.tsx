@@ -1,11 +1,13 @@
 // Current and previous therapists, and handing the patient to another therapist.
+// Transfer asks for a second click instead of a browser pop-up (from PR #24).
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { useState, type FormEvent } from "react";
 import { getCareTeam, transferPatient } from "../api";
 
 export default function CareTeamPanel({ patientId, canEdit }: { patientId: number; canEdit: boolean }) {
   const team = useQuery({ queryKey: ["care-team", patientId], queryFn: () => getCareTeam(patientId) });
-  const [email, setEmail] = useState<string | null>(null); // null = form closed
+  const [email, setEmail] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const day = (iso: string) => new Date(iso).toLocaleDateString();
 
   const transfer = useMutation({
@@ -13,14 +15,14 @@ export default function CareTeamPanel({ patientId, canEdit }: { patientId: numbe
     onSuccess: () => {
       window.location.href = "/"; // we no longer have access to this page
     },
+    onError: () => setConfirming(false),
   });
 
   function submit(event: FormEvent) {
     event.preventDefault();
-    const to = (email ?? "").trim();
-    if (to && window.confirm(`Transfer this patient to ${to}? You will lose access, including to your private notes and saved chats for this patient.`)) {
-      transfer.mutate(to);
-    }
+    if (!email.trim()) return;
+    if (!confirming) return setConfirming(true);
+    transfer.mutate(email.trim());
   }
 
   return (
@@ -34,31 +36,33 @@ export default function CareTeamPanel({ patientId, canEdit }: { patientId: numbe
           </li>
         ))}
       </ul>
-      {canEdit && email === null && (
-        <button className="mt-3 rounded bg-slate-700 px-3 py-1 text-sm text-white" onClick={() => setEmail("")}>
-          Transfer patient
-        </button>
-      )}
-      {canEdit && email !== null && (
-        <form onSubmit={submit} className="mt-3 flex flex-wrap gap-2 text-sm">
+      {canEdit && (
+        <form onSubmit={submit} className="mt-3 flex gap-2 text-sm">
           <input
+            className="flex-1 rounded border p-1"
             type="email"
-            required
-            className="min-w-56 flex-1 rounded border p-1.5"
-            placeholder="New therapist's email"
+            placeholder="Transfer to (therapist email)"
             value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            onChange={(e) => {
+              setEmail(e.target.value);
+              setConfirming(false);
+              transfer.reset();
+            }}
           />
-          <button className="rounded bg-slate-700 px-3 py-1 text-white disabled:opacity-50" disabled={transfer.isPending}>
-            {transfer.isPending ? "Transferring…" : "Transfer"}
+          <button className="rounded bg-slate-700 px-3 py-1 text-white disabled:opacity-50" disabled={!email.trim() || transfer.isPending}>
+            {transfer.isPending ? "Transferring…" : confirming ? "Confirm transfer" : "Transfer patient"}
           </button>
-          <button type="button" className="px-2 text-slate-600" onClick={() => setEmail(null)}>
-            Cancel
-          </button>
-          <p className="w-full text-xs text-slate-500">To share a patient without giving up access, ask a practice admin.</p>
         </form>
       )}
-      {transfer.error && <p className="mt-2 text-sm text-red-600">{transfer.error.message}</p>}
+      {confirming && (
+        <p className="mt-1 text-xs text-amber-700">
+          You will lose access to this patient, including your private notes and saved chats for them. Click again to confirm.
+        </p>
+      )}
+      {canEdit && !confirming && (
+        <p className="mt-1 text-xs text-slate-500">To share a patient without giving up access, ask a practice admin.</p>
+      )}
+      {transfer.error && <p className="mt-1 text-xs text-red-600">{transfer.error.message}</p>}
     </section>
   );
 }
